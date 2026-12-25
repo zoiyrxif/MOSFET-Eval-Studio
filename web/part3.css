@@ -1,0 +1,67 @@
+/*
+ * MOSFET Eval Studio V1.1
+ * Copyright (C) 2026 Aaron Fang (https://github.com/zoiyrxif/)
+ * 本工具由 Aaron Fang 发起、编著及开发。 / Initiated, authored, and developed by Aaron Fang.
+ * License: GNU General Public License v3.0 (GPL-3.0) — see LICENSE file for details.
+ * Integrates / 集成调用：
+ *   - GeckoCIRCUITS (https://github.com/geckocircuits/GeckoCIRCUITS, GPL-3.0)
+ * Inspired by & Acknowledgements / 设计思路参考与致谢 (no source code copied):
+ *   - fetlib (https://github.com/fl4p/fetlib)
+ *   - transistordatabase (https://github.com/upb-lea/transistordatabase, GPL-3.0)
+ * Provided "AS-IS" without warranty, for engineering evaluation reference only.
+ */
+/* 完整保留原第三部分《全拓扑Gecko仿真验证Demo.html》排版样式，融合顶部实时参数化执行台 */
+*{box-sizing:border-box}
+body{margin:0;background:#f3f6f5;color:#1d3035;font:14.5px/1.55 system-ui,"Microsoft YaHei",sans-serif}
+header{background:#103c40;color:#fff;padding:16px clamp(12px,2vw,36px)}
+header h1{margin:.1em 0;font-size:clamp(22px,2.5vw,32px)}
+header small{color:#c7ece4}
+.step-nav{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+.phasejump{display:inline-block;padding:5px 12px;background:#fff;color:#135b59;border-radius:5px;text-decoration:none;font-size:13px;font-weight:700;border:1px solid #b5dad2}
+.phasejump:hover{background:#e3f4f0}
+main{padding:8px clamp(12px,2vw,36px) 28px;max-width:1420px;margin:0 auto}
+a{color:#006761}
+[hidden]{display:none !important}
+
+#gecko-part3{margin:16px 0 24px;padding:18px clamp(12px,2vw,28px);background:#fff;border:1px solid #d2e0dc;border-radius:10px}
+#gecko-part3 h2{margin:.15em 0 .4em;color:#0e3d42;font-size:clamp(20px,2vw,28px)}
+#gecko-part3 .g3-nav{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 14px}
+#gecko-part3 .g3-nav a{display:inline-block;padding:4px 10px;border-radius:4px;background:#e8f3f0;color:#125652;text-decoration:none;font-size:13px;font-weight:600}
+#gecko-part3 .g3-nav a:hover{background:#d4ebe5}
+#gecko-part3 .g3-card{border:1px solid #d9e6e2;border-radius:8px;padding:14px 16px;margin:14px 0;background:#fbfdfc}
+#gecko-part3 .g3-card.live-card{background:#f4faf8;border:1px solid #b5d5cd;border-left:4px solid #166a73}
+#gecko-part3 .g3-card h3{margin:0 0 4px;color:#10464b;font-size:18px}
+#gecko-part3 .g3-sub{margin:0 0 8px;font-size:13px;color:#476468}
+#gecko-part3 .g3-grid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:14px;align-items:start;margin-top:8px}
+#gecko-part3 .g3-tblwrap{overflow:auto}
+#gecko-part3 table{width:100%;border-collapse:collapse;font-size:13px}
+#gecko-part3 th,#gecko-part3 td{border:1px solid #dbe7e3;padding:6px 8px;text-align:left;vertical-align:top}
+#gecko-part3 thead th{background:#dfece8;color:#143b3f}
+#gecko-part3 td.g3-warn{background:#ffede9;color:#8a251f;font-weight:600}
+#gecko-part3 .g3-wavebox label{display:block;font-size:13px;font-weight:600;color:#184b4f;margin-bottom:6px}
+#gecko-part3 .g3-wavebox select{margin-left:6px;padding:4px 8px;border:1px solid #9db7b3;border-radius:4px;background:#fff}
+#gecko-part3 img{width:100%;height:auto;border:1px solid #dfe9e6;border-radius:5px;background:#fff}
+#gecko-part3 figure{margin:0}
+#gecko-part3 figcaption{font-size:12px;color:#4c6569;margin-top:4px}
+#gecko-part3 .g3-links{font-size:12.5px;margin:8px 0 0}
+
+/* 顶部实时执行台（沿用第二部分 .presetBar / .opfields 风格） */
+.presetBar{background:#eef6f8;border:1px solid #bcd4db;border-left:4px solid #166a73;border-radius:6px;padding:10px 12px;margin:8px 0 12px}
+.presetBar .presetRow{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center}
+.presetBar select{padding:5px 8px;border:1px solid #9eb8b6;border-radius:4px;background:#fff;color:#1d3035;font-size:13px;min-width:210px}
+.presetMsg{font-size:12.5px;color:#135b59;margin:6px 0 0}
+.presetMsg.warn{color:#8a251f}
+.opfields{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px 10px;margin:10px 0}
+.opfields label{font-size:12px;color:#35565b;display:block;font-weight:600}
+.opfields input,.opfields select{display:block;width:100%;padding:5px 7px;border:1px solid #b4c8c6;border-radius:4px;background:#fff;color:#1d3035;margin-top:3px;font-size:13.5px}
+button{background:#fff;color:#174b50;border:1px solid #bacdc6;border-radius:4px;padding:5px 11px;cursor:pointer;font-size:13px;font-weight:600}
+button:hover{background:#e6f4f0}
+button:disabled{opacity:.48;cursor:not-allowed}
+button.execBtn{background:#c97a16;color:#fff;border-color:#a8640e;padding:8px 18px;font-size:14px}
+button.execBtn:hover{background:#da871f}
+.execBar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;padding:10px 12px;background:#e7f3f0;border:1px solid #bad7d0;border-radius:6px}
+.opstatus{font-size:13px;margin:8px 0 0;padding:8px 11px;border-radius:5px;background:#edf7f4;border:1px solid #c3dfd7;color:#124d4a;display:none}
+.opstatus.show{display:block}
+.opstatus.err{background:#ffede9;border-color:#e4b6b0;color:#8a251f}
+.live-waves{display:grid;grid-template-columns:1fr;gap:12px;margin-top:10px}
+@media(max-width:920px){#gecko-part3 .g3-grid{grid-template-columns:1fr}}

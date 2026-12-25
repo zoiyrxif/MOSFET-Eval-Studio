@@ -1,0 +1,286 @@
+<!doctype html>
+<!--
+  MOSFET Eval Studio V1.1
+  Copyright (C) 2026 Aaron Fang (https://github.com/zoiyrxif/)
+  本工具由 Aaron Fang 发起、编著及开发。 / Initiated, authored, and developed by Aaron Fang.
+  License: GNU General Public License v3.0 (GPL-3.0) — see LICENSE file for details.
+  Integrates / 集成调用：
+    - GeckoCIRCUITS (https://github.com/geckocircuits/GeckoCIRCUITS, GPL-3.0)
+  Inspired by & Acknowledgements / 设计思路参考与致谢 (no source code copied):
+    - fetlib (https://github.com/fl4p/fetlib)
+    - transistordatabase (https://github.com/upb-lea/transistordatabase, GPL-3.0)
+  Provided "AS-IS" without warranty, for engineering evaluation reference only.
+-->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>第三部分：全拓扑 GeckoCIRCUITS 仿真验证 | MOSFET Eval Studio</title>
+<link rel="stylesheet" href="web/part3.css">
+</head>
+<body>
+<header>
+  <small>器件评估工作流 / 第三部分　GeckoCIRCUITS 1.0 MNA 时域电路级仿真与基准校核</small>
+  <h1>第三部分 — 全拓扑 GeckoCIRCUITS 仿真验证与实时求解</h1>
+  <nav class="step-nav">
+    <a class="phasejump" href="index.html">🏠 返回首页</a>
+    <a class="phasejump" id="nav-s1" href="index.html" hidden>📄 返回第一部分解析页</a>
+    <a class="phasejump" id="nav-s2" href="stage2_loss.html">⚡ 返回第二部分：损耗计算模型</a>
+  </nav>
+</header>
+
+<main>
+<section id="gecko-part3" role="region" aria-labelledby="gecko-part3-title">
+  <!-- 顶部实时执行台：输入条件/导入预设评估方案后点击执行 -->
+  <article class="g3-card live-card" id="g3-live">
+    <h3>实时参数化 GeckoCIRCUITS 1.0 MNA 仿真执行台</h3>
+    <p class="g3-sub">支持承接第二部分当前工况、导入统一预设评估方案 JSON 手动选定方案或自定义参数，点击“执行第三阶段 GeckoCIRCUITS 仿真”后调用后端 Java MNA 引擎实时输出波形与 CSV。</p>
+
+    <div class="presetBar" id="s3-s1-bar" style="border-left-color:#13766e;background:#e9f6f2">
+      <div class="presetRow">
+        <strong style="font-size:13px;color:#0e3d42">📚 第一阶段已识别器件：</strong>
+        <select id="s3-run-pick"><option value="">正在自动加载已识别记录...</option></select>
+        <button type="button" id="btn-s3-apply-s1" disabled>⬇ 带入该器件 RDS(on) 到当前仿真</button>
+        <button type="button" id="btn-s3-refresh-s1">↻ 刷新记录</button>
+      </div>
+      <p class="presetMsg" id="s3-s1-msg">可自动关联第一阶段已解析器件并在切换拓扑时保持其导通电阻参数。</p>
+    </div>
+
+    <div class="presetBar">
+      <div class="presetRow">
+        <select id="s3-preset-pick"><option value="">— 导入预设 JSON 后在此手动选择方案 (0) —</option></select>
+        <button type="button" id="btn-s3-apply" disabled>填充所选预设工况</button>
+        <button type="button" id="btn-s3-load-json">📂 导入预设评估方案 JSON</button>
+        <button type="button" id="btn-s3-load-sample">✨ 加载内置 4 拓扑示例预设</button>
+      </div>
+      <p class="presetMsg" id="s3-preset-msg">可从第二阶段导出的统一预设 JSON 中手动选择方案一键填充，或直接修改下方工况参数后点击执行。</p>
+    </div>
+
+    <div class="opfields">
+      <label>电路拓扑
+        <select id="g-topo">
+          <option value="buck">1. 同步 Buck（周期稳态 MNA）</option>
+          <option value="bq">2. NVDC 四开关 Buck-Boost</option>
+          <option value="fly">3. 非同步反激 Flyback</option>
+          <option value="forward">4. 有源钳位正激 Forward</option>
+          <option value="pfc">5. 两相交错 Boost PFC（高频 + 120 Hz）</option>
+          <option value="llc">6. 半桥串联谐振 LLC（频点搜索 + ZVS）</option>
+          <option value="load">7. Load Switch / 热插拔瞬态启动</option>
+        </select>
+      </label>
+      <label><span id="lbl-vin">输入电压 VIN (V)</span><input id="g-vin" type="number" step="any"></label>
+      <label>目标输出 VOUT (V)<input id="g-vout" type="number" step="any"></label>
+      <label>负载电流 ILOAD (A)<input id="g-iload" type="number" step="any"></label>
+      <label>开关频率 fs (kHz)<input id="g-fs" type="number" step="any"></label>
+      <label><span id="lbl-L">电感 L (µH)</span><input id="g-L" type="number" step="any"></label>
+      <label>输出/母线电容 C (µF)<input id="g-C" type="number" step="any"></label>
+      <label>主开关 Q1 RDS(on) (mΩ)<input id="g-ron" type="number" step="any"></label>
+      <label>死区时间 td (ns)<input id="g-dead" type="number" step="any"></label>
+      <label><span id="lbl-e1">辅助参数 1</span><input id="g-e1" type="number" step="any"></label>
+      <label><span id="lbl-e2">辅助参数 2</span><input id="g-e2" type="number" step="any"></label>
+    </div>
+
+    <div class="execBar">
+      <span>确认上方工况后点击执行，后端调用未修改的 <code>GeckoCIRCUITS 1.0</code> 组件求解实时时域波形（约 1–6 秒）：</span>
+      <button type="button" class="execBtn" id="btn-run-gecko">▶ 执行第三阶段 GeckoCIRCUITS 仿真</button>
+    </div>
+    <div class="opstatus" id="s3-status" role="status"></div>
+
+    <div id="s3-output" hidden style="margin-top:14px">
+      <div class="g3-grid">
+        <div class="g3-tblwrap">
+          <table>
+            <thead><tr><th>实时仿真指标</th><th>GeckoCIRCUITS 1.0 求解值</th></tr></thead>
+            <tbody id="s3-metrics"></tbody>
+          </table>
+          <p class="g3-links" id="s3-downloads"></p>
+        </div>
+        <div class="live-waves" id="s3-waves"></div>
+      </div>
+    </div>
+  </article>
+
+  <!-- 以下完整保留原第三部分《全拓扑Gecko仿真验证Demo.html》7 拓扑校核汇总与参考卡片 -->
+  <small>第三部分 / GeckoCIRCUITS 1.0 全拓扑电路级 MNA 仿真验证 Demo（原报告校核基准）</small>
+  <h2 id="gecko-part3-title">第三部分　七类电源拓扑 GeckoCIRCUITS 仿真验证 Demo</h2>
+  <p>本部分全部 7 种拓扑均基于未修改的 <b>GeckoCIRCUITS 1.0</b> 核心组件模型（<code>IdealSwitchCalculator</code>、<code>InductorCalculator</code>、<code>CapacitorCalculator</code> 与 <code>CachedMatrix</code> LU 求解器）执行时域 MNA 电路级仿真，全部开关管统一从 <b>Q1</b> 起连续编号，并与第二部分解析模型逐项交叉校核（偏差超 10% 标红提示）。</p>
+  <div class="g3-nav">
+    <a href="#g3-live">⚡ 实时参数化仿真台</a>
+    <a href="#g3-buck">3.1 同步 Buck</a>
+    <a href="#g3-bq">3.2 NVDC Buck-Boost</a>
+    <a href="#g3-fly">3.3 非同步反激</a>
+    <a href="#g3-forward">3.4 有源钳位正激</a>
+    <a href="#g3-pfc">3.5 两相交错 PFC</a>
+    <a href="#g3-llc">3.6 半桥 LLC</a>
+    <a href="#g3-load">3.7 热插拔 Load Switch</a>
+  </div>
+  <div class="g3-tblwrap">
+    <table>
+      <thead><tr><th>电源拓扑</th><th>代表校核工况</th><th>第二部分解析 / 手册基准</th><th>第三部分 Gecko MNA 仿真结果</th><th>偏差与校核结论</th><th>Gecko 电路源码</th></tr></thead>
+      <tbody>
+        <tr><td>1. 同步 Buck（LM27403）</td><td>12 V → 1.8 V / 30 A（600 kHz）</td><td>纹波 8.50 A · 25 °C MOSFET 总耗 4.20 W</td><td>纹波 9.61 A · 效率 91.36%（TI 89.20%）</td><td>+13.0%（含 L(i) 饱和）</td><td>BuckBench.java</td></tr>
+        <tr><td>2. NVDC Buck-Boost（BQ2571x）</td><td>Buck 10 V → 8.4 V / 1 A（800 kHz）</td><td>理想 D = 84.0% · ΔIL = 0.76 A</td><td>D = 84.41% · ΔIL = 0.75 A · 残差 0.016 mA</td><td>+0.49%（10 ns 死区 + 20.3 mΩ DCR）</td><td>ParameterizedGeckoRunner.java · runBq</td></tr>
+        <tr><td>3. 非同步反激（LM5155）</td><td>24 V → 5 V / 4 A（250 kHz）</td><td>手册示波图 D ≈ 33% · 反射平台 ≈ 37 V</td><td>D = 32.56% · 平台 35.63 V · 纹波 99.1 mVpp</td><td>-1.3%（18/24/36 V 三档均 ≤1.3%）</td><td>ParameterizedGeckoRunner.java · runFly</td></tr>
+        <tr><td>4. 有源钳位正激（PMP8861）</td><td>48 V → 11.97 V / 9.99 A（200 kHz）</td><td>D = 24.94% · 钳位 63.95 V · Q1 RMS 5.05 A</td><td>D = 25.22% · 钳位 64.19 V · Q1 RMS 5.09 A</td><td>+0.38%（强一致）</td><td>ParameterizedGeckoRunner.java · runForward</td></tr>
+        <tr><td>5. 两相交错 PFC（UCC28070）</td><td>85 / 115 Vac → 390 V / 300 W（200 kHz）</td><td>85 Vac 纹波 12 ± 1 Vpp（图 7）· 115 Vac D = 58.30%</td><td>85 Vac 总纹波 12.19 Vpp（120 Hz 10.78 Vpp）· 纹波抵消 43.1% · 115 Vac D = 58.51%</td><td>85 Vac 纹波 +1.6% / 115 Vac D +0.36%</td><td>ParameterizedGeckoRunner.java · runPfc</td></tr>
+        <tr><td>6. 半桥 LLC（UCC25600）</td><td>390 V → 12 V / 25 A（Vitec 75P8105 17:1）</td><td>手册实测满载 110 kHz（Lr 55+4.5 µH）</td><td>fs = 112.26 kHz · Iout = 25.00 A · ir(t_on) = -1.33 A（ZVS 成立）</td><td>+2.05%（由 +13.4% 降至 +2.1%）</td><td>ParameterizedGeckoRunner.java · runLlc</td></tr>
+        <tr><td>7. Load Switch / 热插拔（LM5069）</td><td>36 V / 200 µF 空载启动（恒功率限流）</td><td>二阶段积分 3.03 ms（手册图 9 约 3.0 ms）</td><td>Gecko 瞬态 3.03 ms · 单脉冲 129.3 mJ · KCL 残差 1.6e-10 A</td><td>+0.9%（对照图 9）</td><td>ParameterizedGeckoRunner.java · runLoad</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <article class="g3-card" id="g3-buck">
+    <h3>3.1 同步 Buck（LM27403EVM-POL600 · CSD87350Q5D）</h3>
+    <p class="g3-sub">已验证 GeckoCIRCUITS 周期稳态模型（3200 步长，含非线性电感 L(i) 与 15 ns 死区体二极管）</p>
+    <div class="g3-grid">
+      <div>
+        <p>12 V → 1.8 V，600 kHz，Co = 700 µF。满载 30 A 时 25 °C 模型效率 <b>91.36%</b>（TI 实测 90.77%，差 +0.58 个百分点），电感纹波 <b>9.61 A</b>，理想电容纹波 2.83 mVpp；12 A 时效率偏差仅 +0.11 个百分点。</p>
+      </div>
+      <figure>
+        <a href="web/demo_gecko/svg/lm27403_waveforms.svg" target="_blank"><img src="web/demo_gecko/svg/lm27403_waveforms.svg" loading="lazy" alt="LM27403 同步 Buck Gecko 开关波形"></a>
+        <figcaption>LM27403 同步 Buck 12 A / 30 A 周期稳态波形（SW 电压、电感电流与输出纹波）</figcaption>
+      </figure>
+    </div>
+  </article>
+
+  <article class="g3-card" id="g3-bq">
+    <h3>3.2 NVDC 四开关 Buck-Boost（BQ2571x）</h3>
+    <p class="g3-sub">Q1–Q4：CSD17551Q3A（4.6 mΩ）· Q5/Q6：DMP3035SFG（29 mΩ）· L1 DCR = 20.3 mΩ</p>
+    <p>800 kHz、L = 2.2 µH（实板 BOM SLUUBT8 p.10 DCR 20.3 mΩ）、Co = 70 µF、BQ2571x 自适应死区 10 ns。采用 GeckoCIRCUITS IdealSwitchCalculator（4 开关桥臂 + 死区体二极管）、InductorCalculator 与 CapacitorCalculator 组装 4 节点 MNA，经 Newton 周期稳态打靶求解 Buck 与 Boost 两模式。</p>
+    <div class="g3-grid">
+      <div class="g3-tblwrap">
+        <table>
+          <thead><tr><th>仿真工况</th><th>开关管 RMS（Q1 起编）</th><th>MOSFET 通态</th><th>关键时域指标</th></tr></thead>
+          <tbody>
+            <tr><td>Buck 10.0V -&gt; 8.4V / 1.0A</td><td>Q1:0.94 A / Q2:0.38 A / Q3:0.00 A / Q4:1.02 A</td><td>0.0505 W</td><td>D=84.41% · ΔIL=0.75 A · 纹波 1.68 mVpp</td></tr>
+            <tr><td>Buck 10.0V -&gt; 8.4V / 2.0A</td><td>Q1:1.85 A / Q2:0.74 A / Q3:0.00 A / Q4:2.01 A</td><td>0.2006 W</td><td>D=84.71% · ΔIL=0.74 A · 纹波 1.65 mVpp</td></tr>
+            <tr><td>Boost 5.0V -&gt; 8.4V / 1.0A</td><td>Q1:1.74 A / Q2:0.00 A / Q3:1.12 A / Q4:1.31 A</td><td>0.1912 W</td><td>D=41.22% · ΔIL=1.16 A · 纹波 7.37 mVpp</td></tr>
+            <tr><td>Boost 5.0V -&gt; 8.4V / 1.5A</td><td>Q1:2.59 A / Q2:0.00 A / Q3:1.67 A / Q4:1.95 A</td><td>0.4295 W</td><td>D=41.52% · ΔIL=1.16 A · 纹波 11.13 mVpp</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="g3-wavebox" data-svg-prefix="web/demo_gecko/svg/">
+        <label>选择工况波形 <select class="g3-pick"><option value="gecko_nvdc_buck_1A">Buck 10.0V -&gt; 8.4V / 1.0A</option><option value="gecko_nvdc_buck_2A">Buck 10.0V -&gt; 8.4V / 2.0A</option><option value="gecko_nvdc_boost_1A">Boost 5.0V -&gt; 8.4V / 1.0A</option><option value="gecko_nvdc_boost_1p5A">Boost 5.0V -&gt; 8.4V / 1.5A</option></select></label>
+        <img class="g3-img" src="web/demo_gecko/svg/gecko_nvdc_buck_1A.svg" loading="lazy" alt="NVDC Gecko 时域波形">
+      </div>
+    </div>
+  </article>
+
+  <article class="g3-card" id="g3-fly">
+    <h3>3.3 非同步反激（LM5155EVM-FLY）</h3>
+    <p class="g3-sub">Q1：CSD19533Q5A（10.5 mΩ）+ R12 20 mΩ · D1：Vishay SS10P4（Vf = 0.55 V）</p>
+    <p>250 kHz、Wurth 750319733（Lp = 21 µH，Np:Ns = 2:1，rPri = 25 mΩ，rSec = 30 mΩ）、Co = 560 µF（并联 ESR 13.5 mΩ）。18 V / 24 V / 36 V 三档占空比均在手册示波图 ±1.3% 内。</p>
+    <div class="g3-grid">
+      <div class="g3-tblwrap">
+        <table>
+          <thead><tr><th>仿真工况</th><th>开关管 RMS（Q1 起编）</th><th>MOSFET 通态</th><th>关键时域指标</th></tr></thead>
+          <tbody>
+            <tr><td>18.0V -&gt; 5.0V / 1.8A (CCM)</td><td>Q1:0.95 A</td><td>0.0094 W</td><td>D=38.69% · 反射 29.42 V · 纹波 57.3 mVpp</td></tr>
+            <tr><td>18.0V -&gt; 5.0V / 4.0A (CCM)</td><td>Q1:2.09 A</td><td>0.0458 W</td><td>D=39.36% · 反射 29.67 V · 纹波 106.0 mVpp</td></tr>
+            <tr><td>24.0V -&gt; 5.0V / 4.0A (CCM)</td><td>Q1:1.71 A</td><td>0.0308 W</td><td>D=32.56% · 反射 35.63 V · 纹波 99.1 mVpp</td></tr>
+            <tr><td>36.0V -&gt; 5.0V / 4.0A (CCM)</td><td>Q1:1.32 A</td><td>0.0184 W</td><td>D=24.21% · 反射 47.59 V · 纹波 92.7 mVpp</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="g3-wavebox" data-svg-prefix="web/demo_gecko/svg/">
+        <label>选择工况波形 <select class="g3-pick"><option value="gecko_fly_18V_1p8A">18.0V -&gt; 5.0V / 1.8A (CCM)</option><option value="gecko_fly_18V_4A">18.0V -&gt; 5.0V / 4.0A (CCM)</option><option value="gecko_fly_24V_4A">24.0V -&gt; 5.0V / 4.0A (CCM)</option><option value="gecko_fly_36V_4A">36.0V -&gt; 5.0V / 4.0A (CCM)</option></select></label>
+        <img class="g3-img" src="web/demo_gecko/svg/gecko_fly_18V_1p8A.svg" loading="lazy" alt="反激 Gecko 时域波形">
+      </div>
+    </div>
+  </article>
+
+  <article class="g3-card" id="g3-forward">
+    <h3>3.4 有源钳位正激（PMP8861）</h3>
+    <p class="g3-sub">Q1：CSD18533Q5A · Q2/Q3：FDMS86200 · Q4/Q5：FDMS86201 · Q6：IRF6216</p>
+    <p>200 kHz、1:1 主变（Lm = 153 µH）、Lo = 8.3 µH（DCR 5.1 mΩ）、Co = 564 µF。Gecko MNA 同步求解原边并联 Q4/Q5、有源钳位复位电压与次级同步整流 Q1 / 续流 Q2/Q3 周期稳态。</p>
+    <div class="g3-grid">
+      <div class="g3-tblwrap">
+        <table>
+          <thead><tr><th>仿真工况</th><th>开关管 RMS（Q1 起编）</th><th>MOSFET 通态</th><th>关键时域指标</th></tr></thead>
+          <tbody>
+            <tr><td>48.0V -&gt; 11.98V / 2.004A</td><td>Q1:1.28 A / Q2:1.10 A / Q3:1.10 A / Q4:0.66 A / Q5:0.66 A / Q6:0.10 A</td><td>0.0589 W</td><td>D=25.02% · 钳位 64.01 V · 纹波 6.01 mVpp</td></tr>
+            <tr><td>48.0V -&gt; 11.97V / 8.0A</td><td>Q1:4.10 A / Q2:3.52 A / Q3:3.52 A / Q4:2.05 A / Q5:2.05 A / Q6:0.10 A</td><td>0.5802 W</td><td>D=25.17% · 钳位 64.14 V · 纹波 6.03 mVpp</td></tr>
+            <tr><td>48.0V -&gt; 11.97V / 9.99A</td><td>Q1:5.09 A / Q2:4.37 A / Q3:4.37 A / Q4:2.55 A / Q5:2.55 A / Q6:0.10 A</td><td>0.8914 W</td><td>D=25.22% · 钳位 64.19 V · 纹波 6.04 mVpp</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="g3-wavebox" data-svg-prefix="web/demo_gecko/svg/">
+        <label>选择工况波形 <select class="g3-pick"><option value="gecko_fwd_48V_2A">48.0V -&gt; 11.98V / 2.004A</option><option value="gecko_fwd_48V_8A">48.0V -&gt; 11.97V / 8.0A</option><option value="gecko_fwd_48V_10A">48.0V -&gt; 11.97V / 9.99A</option></select></label>
+        <img class="g3-img" src="web/demo_gecko/svg/gecko_fwd_48V_2A.svg" loading="lazy" alt="正激 Gecko 时域波形">
+      </div>
+    </div>
+  </article>
+
+  <article class="g3-card" id="g3-pfc">
+    <h3>3.5 两相交错 Boost PFC（UCC28070EVM）</h3>
+    <p class="g3-sub">Q1/Q2：IPP50R520CP（470 mΩ @ 25 °C）· D2/D9：CREE CSD02060G · C6||C7：2×100 µF EKXG451</p>
+    <p>每相 200 kHz、180° 相移、2×140 µH、Cbus = 200 µF（120 Hz 并联 ESR 1.10 Ω / 400 kHz ESR 0.45 Ω）。85 Vac / 300 W 满载母线纹波 12.19 Vpp（对照 TI 图 7 12 ± 1 Vpp 仅 +1.6%），线峰 180° 纹波抵消 43.1%（对照 TI 图 9）。</p>
+    <div class="g3-grid">
+      <div class="g3-tblwrap">
+        <table>
+          <thead><tr><th>仿真工况</th><th>开关管 RMS（Q1 起编）</th><th>MOSFET 通态</th><th>关键时域指标</th></tr></thead>
+          <tbody>
+            <tr><td>85.0Vac -&gt; 390V / 300.0W</td><td>Q1:1.77 A / Q2:1.77 A</td><td>2.9400 W</td><td>线峰 D=69.58% · 纹波抵消 43.1% · 母线总纹波 12.19 Vpp</td></tr>
+            <tr><td>115.0Vac -&gt; 390V / 300.0W</td><td>Q1:1.25 A / Q2:1.25 A</td><td>1.4714 W</td><td>线峰 D=58.51% · 纹波抵消 70.6% · 母线总纹波 11.51 Vpp</td></tr>
+            <tr><td>230.0Vac -&gt; 390V / 300.0W</td><td>Q1:0.52 A / Q2:0.52 A</td><td>0.2527 W</td><td>线峰 D=16.62% · 纹波抵消 18.8% · 母线总纹波 11.46 Vpp</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="g3-wavebox" data-svg-prefix="web/demo_gecko/svg/">
+        <label>选择工况波形 <select class="g3-pick"><option value="gecko_pfc_85Vac_300W">85.0Vac [高频交错 · 对照图 9]</option><option value="gecko_pfc_85Vac_300W_line">85.0Vac [60Hz/120Hz 母线纹波 · 对照图 7]</option><option value="gecko_pfc_115Vac_300W">115.0Vac [高频交错]</option><option value="gecko_pfc_115Vac_300W_line">115.0Vac [60Hz/120Hz 母线纹波]</option><option value="gecko_pfc_230Vac_300W">230.0Vac [高频交错]</option><option value="gecko_pfc_230Vac_300W_line">230.0Vac [60Hz/120Hz 母线纹波]</option></select></label>
+        <img class="g3-img" src="web/demo_gecko/svg/gecko_pfc_85Vac_300W.svg" loading="lazy" alt="PFC Gecko 时域波形">
+      </div>
+    </div>
+  </article>
+
+  <article class="g3-card" id="g3-llc">
+    <h3>3.6 半桥串联谐振 LLC（UCC25600EVM）</h3>
+    <p class="g3-sub">Q1/Q2：IPP65R099C6（89 mΩ @ 25 °C）· T2 Vitec 75P8105（17.00:1 / Lm 280 µH）· Lr = 59.5 µH</p>
+    <p>390 V → 12 V、按实板主变 Vitec 75P8105 图纸取匝比 17.00:1、总谐振电感 Lr = 59.5 µH、Cr = 24 nF、死区 310.4 ns。25 A 满载开关频率收敛至 112.26 kHz（相对手册 110 kHz 仅 +2.1%），全负载段 ZVS 成立。</p>
+    <div class="g3-grid">
+      <div class="g3-tblwrap">
+        <table>
+          <thead><tr><th>仿真工况</th><th>开关管 RMS（Q1 起编）</th><th>MOSFET 通态</th><th>关键时域指标</th></tr></thead>
+          <tbody>
+            <tr><td>390V -&gt; 12V / 5.0A</td><td>Q1:0.79 A / Q2:0.79 A</td><td>0.1106 W</td><td>fs=115.24 kHz · ir(t_on)=-1.48 A（ZVS 成立）</td></tr>
+            <tr><td>390V -&gt; 12V / 15.0A</td><td>Q1:1.07 A / Q2:1.07 A</td><td>0.2043 W</td><td>fs=113.77 kHz · ir(t_on)=-1.44 A（ZVS 成立）</td></tr>
+            <tr><td>390V -&gt; 12V / 25.0A</td><td>Q1:1.49 A / Q2:1.49 A</td><td>0.3938 W</td><td>fs=112.26 kHz · ir(t_on)=-1.33 A（ZVS 成立）</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="g3-wavebox" data-svg-prefix="web/demo_gecko/svg/">
+        <label>选择工况波形 <select class="g3-pick"><option value="gecko_llc_5A">390V -&gt; 12V / 5.0A (Half-Bridge LLC)</option><option value="gecko_llc_15A">390V -&gt; 12V / 15.0A (Half-Bridge LLC)</option><option value="gecko_llc_25A">390V -&gt; 12V / 25.0A (Half-Bridge LLC)</option></select></label>
+        <img class="g3-img" src="web/demo_gecko/svg/gecko_llc_5A.svg" loading="lazy" alt="LLC Gecko 时域波形">
+      </div>
+    </div>
+  </article>
+
+  <article class="g3-card" id="g3-load">
+    <h3>3.7 Load Switch / 单管热插拔（LM5069EVAL · Q1 SUM40N15-38）</h3>
+    <p class="g3-sub">已验证 GeckoCIRCUITS 瞬态启动与短路重试模型（1 µs 步长，含 600 ms 插入延时与恒功率转限流切换）</p>
+    <div class="g3-grid">
+      <div class="g3-tblwrap">
+        <table>
+          <thead><tr><th>瞬态工况</th><th>启动时间</th><th>单脉冲能量</th><th>峰值电流 / 功率</th><th>KCL 残差</th></tr></thead>
+          <tbody>
+            <tr><td>open36</td><td>3.03 ms</td><td>129.3 mJ</td><td>5.50 A / 44.8 W</td><td>1.62e-10 A</td></tr>
+            <tr><td>r9_36</td><td>8.61 ms</td><td>366.6 mJ</td><td>5.50 A / 44.8 W</td><td>1.56e-10 A</td></tr>
+            <tr><td>short48</td><td>6.49 ms</td><td>283.1 mJ</td><td>5.50 A / 44.8 W</td><td>1.74e-10 A</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <figure>
+        <a href="web/demo_gecko/svg/lm5069_starts.svg" target="_blank"><img src="web/demo_gecko/svg/lm5069_starts.svg" loading="lazy" alt="LM5069 热插拔 Gecko 瞬态启动波形"></a>
+        <figcaption>LM5069 36 V 空载与 9 Ω / 4 A 负载启动波形（VOUT、Q1 电流与瞬时功率）</figcaption>
+      </figure>
+    </div>
+  </article>
+</section>
+</main>
+
+<script src="web/sample_presets.js"></script>
+<script src="web/stage3_app.js"></script>
+<script src="web/brand_footer.js"></script>
+<script src="web/i18n_zh_en.js"></script>
+</body>
+</html>

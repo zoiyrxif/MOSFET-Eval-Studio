@@ -1,0 +1,10 @@
+# MOSFET Eval Studio V1.1 — Python Dependencies
+# Required (Stage 1 / Stage 3)
+numpy>=1.24
+scipy>=1.10
+opencv-python>=4.8
+PyMuPDF>=1.23
+Pillow>=10.0
+beautifulsoup4>=4.12
+# Optional (OCR for scanned raster plots)
+rapidocr-onnxruntime>=1.3

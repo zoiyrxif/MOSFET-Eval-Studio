@@ -1,0 +1,123 @@
+/*
+ * MOSFET Eval Studio V1.1
+ * Copyright (C) 2026 Aaron Fang (https://github.com/zoiyrxif/)
+ * 本工具由 Aaron Fang 发起、编著及开发。 / Initiated, authored, and developed by Aaron Fang.
+ * License: GNU General Public License v3.0 (GPL-3.0) — see LICENSE file for details.
+ * Integrates / 集成调用：
+ *   - GeckoCIRCUITS (https://github.com/geckocircuits/GeckoCIRCUITS, GPL-3.0)
+ * Inspired by & Acknowledgements / 设计思路参考与致谢 (no source code copied):
+ *   - fetlib (https://github.com/fl4p/fetlib)
+ *   - transistordatabase (https://github.com/upb-lea/transistordatabase, GPL-3.0)
+ * Provided "AS-IS" without warranty, for engineering evaluation reference only.
+ */
+/* 完整保留原报告第一部分排版与全部交互控件样式 + 图3深青顶栏跳转导航 */
+*{box-sizing:border-box}
+body{margin:0;background:#f3f5f4;color:#183238;font:14.5px/1.55 'Segoe UI','Microsoft YaHei UI',system-ui,sans-serif}
+header,main{width:100%;margin-inline:auto;padding:16px clamp(12px,1.8vw,32px)}
+header{background:#103c40;color:#fff}
+header small{color:#c7ece4;letter-spacing:.05em}
+header h1{margin:.15em 0 .35em;font-size:clamp(22px,2.7vw,34px)}
+header a{color:#cff4ec}
+.step-nav{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+.phasejump{display:inline-block;padding:5px 12px;background:#fff;color:#135b59 !important;border-radius:5px;text-decoration:none;font-size:13px;font-weight:700;border:1px solid #b5dad2}
+.phasejump:hover{background:#e3f4f0}
+.phasejump.primary{background:#1c857c;color:#fff !important;border-color:#6cd6ca}
+.phasejump.primary:hover{background:#219b90}
+.phasejump.accent{background:#c97a16;color:#fff !important;border-color:#f3c178}
+.phasejump.accent:hover{background:#d88720}
+.phasejump.muted{background:rgba(255,255,255,.14);color:#e2f5f1 !important;border-color:rgba(199,236,228,.4)}
+.handoff-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;margin:0 0 14px;background:linear-gradient(90deg,#e4f4f0 0%,#f2f9f7 100%);border:1.5px solid #96cdc1;border-left:5px solid #13766e;border-radius:8px}
+.handoff-bar.bottom{margin:18px 0 8px}
+.handoff-info strong{display:block;font-size:14.5px;color:#0e3d42}
+.handoff-info p{margin:3px 0 0;font-size:13px;color:#2f5358}
+.handoff-warn{color:#9a3b14;font-weight:600}
+.handoff-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+
+main h2{font-size:clamp(20px,1.7vw,27px);font-weight:720;line-height:1.25;margin:22px 0 10px;color:#0e3d42}
+main h3{font-size:18px;font-weight:650;margin:16px 0 8px;color:#10464b}
+main h4{font-size:15.5px;font-weight:620;margin:8px 0 6px}
+main p{font-size:14px;margin:.35em 0}
+a{color:#006858}
+section.block,article.card,.scroll{background:#fff;border:1px solid #d5dfda;border-radius:8px}
+section.block{padding:14px 18px;margin:14px 0}
+.scroll{overflow:auto;margin:10px 0}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+td,th{padding:6px 8px;text-align:left;border-bottom:1px solid #dce3e1;white-space:nowrap}
+thead th{background:#d9ebe3;font-weight:650}
+tbody tr:nth-child(even){background:#f6f9f7}
+.hint{border-left:4px solid #277169;background:#eff7f5;padding:9px 13px;border-radius:4px;font-size:13.5px;margin:8px 0 12px}
+.example{font-size:13.5px;border-left:3px solid #559889;padding-left:10px;margin:8px 0}
+.id-ok{color:#175ca2;font-weight:650}
+.id-over{color:#ae2734;font-weight:700}
+.exceed{color:#8a251f;background:#ffede9 !important;font-weight:700}
+
+/* #finder 筛选表与比较模式 */
+#finder h2{margin-top:0}
+#devices{font-variant-numeric:tabular-nums}
+#devices th button{font:inherit;font-weight:700;border:0;background:transparent;cursor:pointer;padding:1px;color:inherit}
+#devices th button span{color:#39715c}
+#devices input{width:100%;min-width:2.8em;max-width:7.5em;border:1px solid #b1c6bf;border-radius:3px;padding:3px}
+#devices thead td{background:#eaf3ed}
+#devices :is(td,th):nth-child(2){position:sticky;left:0;background:#f4faf7;z-index:1}
+#devices .pick-device{width:16px;min-width:0;height:16px;vertical-align:middle;accent-color:#126950}
+#devices tr.selected-device td:nth-child(2){background:#d9efe9;box-shadow:inset 4px 0 #15745f;font-weight:650}
+.mode-switch{display:inline-flex;align-items:center;gap:5px;font-weight:650;color:#164a42;cursor:pointer;margin-right:8px}
+#compare-info{font-size:13px;color:#405b54;margin-right:8px}
+#shown{font-size:13.5px;margin-left:8px;color:#35565b}
+
+/* #max-ratings */
+#max-ratings th,#max-ratings td{padding:5px 8px}
+#max-ratings small{display:block;font-size:.83em;color:#56675f;white-space:normal}
+
+/* #all-curves & #curve-compare & .soabox */
+#all-curves{margin:14px 0}
+#all-curves>summary{background:#e2f2ed;padding:13px 16px;font-weight:700;cursor:pointer;border:1px solid #c5dcd5;border-radius:8px;color:#0e3d42;font-size:16px}
+.subnav{display:flex;flex-wrap:wrap;gap:7px;margin:10px 0}
+.subnav a{background:#fff;border:1px solid #c5dcd5;padding:4px 10px;border-radius:5px;text-decoration:none;font-size:13px;font-weight:600}
+.subnav a:hover{background:#e6f4f0}
+.soabox{min-width:0;background:#fff;border:1px solid #cedad5;border-radius:8px;padding:12px 14px;margin:10px 0}
+.soabox>summary{font-weight:700;cursor:pointer;color:#0e3d42;font-size:15px}
+.soabox svg{width:100%;display:block}
+.soa-layout{display:grid;grid-template-columns:auto minmax(260px,1fr);gap:14px;align-items:start;margin-top:8px}
+.soa-view{display:flex;justify-content:center;align-items:center;height:440px;padding:8px;border:1px solid #b7c6bf;border-radius:6px;background:#fff;overflow:hidden}
+.snap{position:relative;display:inline-block;height:100%;width:auto;max-width:100%}
+.snap img{display:block;height:100%;width:auto;max-width:100%}
+.soa-readbar{background:#f7fbfa;border:1px solid #d7e5e0;border-radius:6px;padding:10px 12px;max-height:440px;overflow:auto}
+.soabox output{display:block;font-weight:700;color:#005851;min-height:1.5em;font-size:13px;line-height:1.65}
+@media(max-width:900px){.soa-layout{grid-template-columns:1fr}.soa-view{height:360px}}
+.controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0}
+button,select{cursor:pointer;padding:4px 9px;border:1px solid #9aafa9;background:#fff;color:#163b35;border-radius:4px;font-size:13px}
+button:hover{background:#e6f4f0}
+button:disabled{opacity:.48;cursor:not-allowed}
+
+/* #comparator 交互式曲线对比与截线读数 */
+#comparator fieldset{border:1px solid #ccdcd8;border-radius:5px;margin:8px 0;padding:6px 10px}
+#comparator label{display:inline-block;font-size:13px;margin:2px 8px 2px 0;cursor:pointer}
+#comparator summary{cursor:pointer;font-weight:600}
+#comparator svg{cursor:crosshair;touch-action:none}
+#comparator output{font-size:13.5px;margin-top:4px}
+#comparator small{display:block;color:#465c57;margin:4px 0}
+#cmpPlots{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:12px;margin-top:8px}
+.cmpPlot{min-width:0;border:1px solid #d5e2de;border-radius:7px;padding:10px 12px;background:#fcfefd}
+.cmpLegend{font-size:12.5px;margin:4px 0}
+.cmpFeatures{margin:6px 0 8px;padding-left:18px;font-size:13px}
+.cmpFeatures button{font:inherit;padding:2px 6px;margin:2px 4px 2px 0}
+
+/* #gallery-review 4 列逐图核对画廊 */
+#gallery-review{margin:16px 0}
+#gallery-review>summary{font-size:1.25em;font-weight:700;cursor:pointer;padding:10px 14px;background:#e8f3ef;border:1px solid #c5dcd5;border-radius:8px;color:#0e3d42}
+.gallery{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;align-items:start;margin-top:10px}
+.card{margin:0;padding:10px;min-width:0}
+.card h3{font-size:15px;margin:0 0 3px}
+.card p,.checks{font-size:12px;color:#446966;margin:3px 0}
+.plot{position:relative;border:1px solid #e1e9e7;border-radius:4px;overflow:hidden;margin:6px 0}
+.plot img{display:block;width:100%;height:auto}
+.plot svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.nopoints .plot>svg{display:none}
+.checks{display:flex;gap:4px 10px;flex-wrap:wrap;margin:6px 0}
+.checks label{display:inline-flex;align-items:center;gap:4px;cursor:pointer}
+.swatch{display:inline-block;width:10px;height:10px;border-radius:50%}
+.tools{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+[hidden]{display:none !important}
+@media(max-width:1100px){.gallery{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:620px){.gallery{grid-template-columns:1fr}}

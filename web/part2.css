@@ -1,0 +1,93 @@
+/*
+ * MOSFET Eval Studio V1.1
+ * Copyright (C) 2026 Aaron Fang (https://github.com/zoiyrxif/)
+ * 本工具由 Aaron Fang 发起、编著及开发。 / Initiated, authored, and developed by Aaron Fang.
+ * License: GNU General Public License v3.0 (GPL-3.0) — see LICENSE file for details.
+ * Integrates / 集成调用：
+ *   - GeckoCIRCUITS (https://github.com/geckocircuits/GeckoCIRCUITS, GPL-3.0)
+ * Inspired by & Acknowledgements / 设计思路参考与致谢 (no source code copied):
+ *   - fetlib (https://github.com/fl4p/fetlib)
+ *   - transistordatabase (https://github.com/upb-lea/transistordatabase, GPL-3.0)
+ * Provided "AS-IS" without warranty, for engineering evaluation reference only.
+ */
+/* 完整保留原第二部分《电路拓扑损耗评估_手动参数版.html》排版样式，仅新增页眉跳转栏与执行按钮样式 */
+*{box-sizing:border-box}
+body{margin:0;background:#f3f6f5;color:#1d3035;font:14px/1.55 system-ui,"Microsoft YaHei",sans-serif}
+header,main{padding:16px clamp(12px,2vw,36px)}
+header{background:#103c40;color:#fff}
+header h1{margin:.1em 0;font-size:clamp(22px,2.6vw,32px)}
+header small{color:#c7ece4}
+.step-nav{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+.phasejump{display:inline-block;padding:5px 12px;background:#fff;color:#135b59;border-radius:5px;text-decoration:none;font-size:13px;font-weight:700;border:1px solid #b5dad2}
+.phasejump:hover{background:#e3f4f0}
+.phasejump.accent{background:#c97a16;color:#fff;border-color:#f3c178}
+.phasejump.accent:hover{background:#d88720}
+.s1banner{background:#e7f5f1;border:1px solid #9fd0c4;border-left:4px solid #13766e;border-radius:6px;padding:10px 14px;margin:0 0 12px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+.s1banner p{margin:3px 0 0;font-size:12.5px;color:#35565b}
+section{background:#fff;border:1px solid #d5e0dd;border-radius:9px;margin:16px 0;padding:16px 18px}
+h2{margin:0 0 4px;font-size:20px;color:#0e3d42}
+.boards{color:#4b676b;margin:0 0 14px;font-size:13px}
+.pkginfo{background:#eef7f4;border:1px solid #c6ded7;border-left:4px solid #1e6e68;border-radius:6px;padding:10px 14px;margin:0 0 14px;font-size:13px}
+.pkginfo table{width:100%;border-collapse:collapse;margin-top:6px;font-size:12.5px}
+.pkginfo th,.pkginfo td{border:1px solid #cce0d9;padding:4px 8px;text-align:left;background:#fff}
+.pkginfo th{background:#dfeeea}
+.appPicker{background:#f1f7f5;border:1px solid #cbddd7;border-radius:6px;padding:10px;margin:0 0 12px}
+.appPicker label{display:inline-block;margin:3px 10px 3px 0;cursor:pointer}
+.layout{display:grid;grid-template-columns:minmax(270px,30%) minmax(0,1fr);gap:14px;align-items:start}
+.layout>.devpanel,.layout>article{grid-column:1/-1;min-width:0}
+aside{background:#f5faf8;border:1px solid #d1e0da;border-radius:7px;padding:10px}
+.circuit{width:100%;display:block;background:transparent;stroke:#1e5960;stroke-width:2.1;stroke-linejoin:round;fill:none}
+.circuit text{fill:#18383d;stroke:none;text-anchor:middle;font:bold 13px system-ui}
+.part{cursor:pointer}.part .hit{fill:transparent;stroke:none}.part:hover .hit{fill:#dff4ef}.part[aria-pressed=true] .hit{fill:#ffe19b;stroke:#ab7209}
+.node{fill:#1e5960}
+.opbox,.devpanel{background:#f1f7f5;border:1px solid #cbddd7;border-radius:6px;padding:12px}
+.opfields{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px 10px;margin:8px 0}
+.opfields label,.devfields label{font-size:12px;color:#35565b;display:block}
+.opfields input,.opfields select,.devfields input,.devfields select{display:block;width:100%;padding:4px 6px;border:1px solid #b4c8c6;border-radius:3px;background:#fff;color:#1d3035;margin-top:2px}
+.opfields :disabled{background:#e9eeee}
+.devbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.planbtns{display:inline-flex;flex-wrap:wrap;gap:6px}
+.plancard{background:#fff;border:1px solid #cde0d9;border-radius:6px;padding:8px 10px;margin-top:8px}
+.plancard summary{font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:10px}
+.slotgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:10px;margin-top:8px}
+.slotbox{background:#f8fbfa;border:1px solid #d7e5e0;border-radius:5px;padding:8px}
+.slottitle{font-weight:700;color:#10464a;margin-bottom:6px;font-size:13px}
+.devfields{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:6px 8px}
+.devfields label.wide{grid-column:span 2}
+.hint{font-size:12.5px;color:#4c6266;margin:4px 0}
+.opstatus{font-size:13px;margin:6px 0 0}
+.btnrow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+button{background:#fff;color:#174b50;border:1px solid #bacdc6;border-radius:4px;padding:5px 10px;cursor:pointer;font-size:12.5px;font-weight:600}
+button:hover{background:#e6f4f0}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.execBtn{background:#126a67;color:#fff;border-color:#0e5552;padding:7px 16px;font-size:13.5px}
+button.execBtn:hover{background:#16807c}
+button.handoffBtn{background:#c97a16;color:#fff;border-color:#aa640e;padding:7px 14px;font-size:13px}
+button.handoffBtn:hover{background:#db881e}
+.execBar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;padding:10px 12px;background:#e5f2ef;border:1px solid #b5d5ce;border-radius:6px}
+.scroll{overflow:auto;max-height:74vh;border:1px solid #dbe6e1;border-radius:5px}
+table.restable{width:100%;border-collapse:separate;border-spacing:0;font-size:13.5px;table-layout:fixed;min-width:var(--plan-min,520px)}
+table.restable thead th{position:sticky;top:0;z-index:2;background:#cbded7;text-align:left;padding:9px;border-bottom:1px solid #c0d6ce}
+table.restable tbody th{text-align:left;font-weight:600;width:230px;padding:8px 9px;border-bottom:1px solid #e0e8e5;background:#fafcfb}
+table.restable td{vertical-align:top;padding:8px 9px;border-bottom:1px solid #e0e8e5}
+table.restable small{display:block;font-size:11.5px;font-weight:400;color:#495e62;margin-top:3px;line-height:1.45}
+.cell-formula{margin:3px 0 2px;color:#1d5458;overflow-x:auto}
+.cell-formula math{display:inline-block;font-size:.92rem}
+.related>:first-child{box-shadow:inset 4px 0 #b5790b;background:#fff0c9}
+.related td:not(.good):not(.bad){background:#fff8e7}
+.exceed{color:#8a251f;background:#ffede9 !important}
+.good{background:#d2efdc !important;color:#104a2e}
+.bad{background:#f8d9d8 !important;color:#7b2625}
+.badge{display:inline-block;margin-left:6px;padding:1px 5px;border-radius:3px;font-size:11px;font-weight:700;background:rgba(0,0,0,.07)}
+.planblank{display:none}
+.lossrow>*{background:#f3efdf;color:#453e2b;font-weight:650}
+.lossfirst>*{border-top:3px solid #b29a56}
+.losstotal>*{background:#e4dbba;color:#332c19;font-size:1.03em;font-weight:750}
+[hidden]{display:none !important}
+.presetBar{background:#eef6f8;border:1px solid #bcd4db;border-left:4px solid #166a73;border-radius:6px;padding:10px 12px;margin:0 0 12px}
+.presetBar .presetRow,.topoPreset{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;margin-top:6px}
+.topoPreset{padding:8px 10px;background:#e8f3f1;border:1px dashed #9fc0b9;border-radius:5px;margin:8px 0 4px}
+.presetBar select,.topoPreset select,.topoPreset input[type=text]{padding:4px 7px;border:1px solid #9eb8b6;border-radius:4px;background:#fff;color:#1d3035;font-size:13px;min-width:170px}
+.presetMsg{font-size:12px;color:#135b59;margin:4px 0 0}
+.presetMsg.warn{color:#8a251f}
+@media(max-width:860px){.layout{grid-template-columns:1fr}}

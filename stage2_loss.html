@@ -1,0 +1,172 @@
+<!doctype html>
+<!--
+  MOSFET Eval Studio V1.1
+  Copyright (C) 2026 Aaron Fang (https://github.com/zoiyrxif/)
+  本工具由 Aaron Fang 发起、编著及开发。 / Initiated, authored, and developed by Aaron Fang.
+  License: GNU General Public License v3.0 (GPL-3.0) — see LICENSE file for details.
+  Integrates / 集成调用：
+    - GeckoCIRCUITS (https://github.com/geckocircuits/GeckoCIRCUITS, GPL-3.0)
+  Inspired by & Acknowledgements / 设计思路参考与致谢 (no source code copied):
+    - fetlib (https://github.com/fl4p/fetlib)
+    - transistordatabase (https://github.com/upb-lea/transistordatabase, GPL-3.0)
+  Provided "AS-IS" without warranty, for engineering evaluation reference only.
+-->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>第二部分：电源应用电路拓扑损耗评估 | MOSFET Eval Studio</title>
+<link rel="stylesheet" href="web/part2.css">
+</head>
+<body>
+<header>
+  <small>器件评估工作流 / 第二部分　7 种主流拓扑电路损耗计算模型与预设评估方案</small>
+  <h1>第二部分 — 功率 MOSFET 电路拓扑损耗评估与方案对比</h1>
+  <nav class="step-nav">
+    <a class="phasejump" href="index.html">🏠 返回首页</a>
+    <a class="phasejump" id="nav-s1" href="index.html" hidden>📄 返回第一部分解析页</a>
+    <a class="phasejump accent" id="nav-s3" href="stage3_gecko.html">🔬 跳到第三部分：全拓扑 Gecko 仿真验证</a>
+  </nav>
+</header>
+
+<main>
+  <div class="s1banner" id="s1-banner">
+    <div style="flex:1 1 380px;min-width:260px">
+      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:4px">
+        <strong>📚 第一阶段已识别器件库：</strong>
+        <select id="s1-run-pick" style="padding:4px 8px;border:1px solid #8ebdb3;border-radius:4px;background:#fff;color:#123c40;font-size:13px;min-width:240px">
+          <option value="">正在自动加载已识别记录...</option>
+        </select>
+        <button type="button" id="btn-s1-refresh" title="重新从本地后端拉取已识别记录">↻ 刷新记录</button>
+        <a class="phasejump" id="btn-open-s1" href="index.html" hidden style="padding:3px 9px;font-size:12px">📄 打开该器件第一部分</a>
+      </div>
+      <p id="s1-summary">正在连接本地工作台获取第一阶段已解析器件记录...</p>
+    </div>
+    <div class="planbtns" style="align-items:center">
+      <label style="font-size:12.5px;color:#1a4b4f;display:inline-flex;align-items:center;gap:4px">目标方案
+        <select id="s1-plan-pick" style="padding:4px 6px;border:1px solid #8ebdb3;border-radius:4px;background:#fff;font-size:12.5px">
+          <option value="0">方案 1</option>
+          <option value="1">方案 2</option>
+          <option value="all">全部已启用方案</option>
+        </select>
+      </label>
+      <button type="button" class="execBtn" id="btn-fill-q1" disabled>⬇ 填入已展开拓扑的 Q1</button>
+      <button type="button" id="btn-fill-all" disabled>⬇ 填入已展开拓扑同沟道全部位号</button>
+    </div>
+  </div>
+
+  <div class="pkginfo">
+    <strong>计算口径与不同封装寄生共源电感 L<sub>csi</sub> 参考说明</strong>：
+    横向对比先执行主筛（BV 耐压与真实 V<sub>GS</sub> 耐压）与次筛（V<sub>th</sub> 覆盖），通过初筛后再按设定结温 T<sub>J</sub>（或环温 T<sub>A</sub> + 10 °C 评估结温）与含 L<sub>csi</sub> 负反馈的单一换流斜率 di/dt 计算交叠损耗与 Eberle 反向恢复损耗（优先同压 Q<sub>rr</sub> − Q<sub>oss</sub> 剥离少子电荷，不重复计 V·Q<sub>rr</sub>·f<sub>s</sub>）；输出电容损耗优先直取手填 E<sub>OSS</sub>，留空时由 Q<sub>oss</sub>/C<sub>oss</sub> 估算。
+    <table>
+      <thead><tr><th>常见功率封装</th><th>典型预设共源电感 L<sub>csi</sub></th><th>典型适用场景</th></tr></thead>
+      <tbody>
+        <tr><td>PowerStage / 倒装 CSP / DrMOS</td><td><b>0.10 nH</b></td><td>高频大电流同步 Buck（500 kHz ~ 1 MHz+）</td></tr>
+        <tr><td>PDFN 5×6 / DFN 3×3 / LFPAK56 / SuperSO8</td><td><b>0.45 nH</b></td><td>中低压 Buck、NVDC、反激、正激次级</td></tr>
+        <tr><td>TO-247-4 / TOLL（带开尔文源极 Kelvin Source）</td><td><b>0.50 nH</b></td><td>高压高速 SiC / Superjunction PFC 与图腾柱</td></tr>
+        <tr><td>TO-252 (DPAK) / D2PAK</td><td><b>1.50 nH</b></td><td>中压工业电源、DC-DC 钳位管</td></tr>
+        <tr><td>TO-220 / TO-247-3（传统三脚通孔封装）</td><td><b>4.00 nH</b></td><td>高压 PFC / LLC（高频硬开关受 L<sub>csi</sub> 负反馈显著）</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <fieldset class="appPicker" id="application-picker">
+    <legend>选择要评估的电路拓扑（默认展开同步 Buck，可勾选任意多个拓扑同时评估）</legend>
+    <label><input type="checkbox" value="buck" checked> 同步 Buck</label>
+    <label><input type="checkbox" value="bq"> NVDC Buck-Boost</label>
+    <label><input type="checkbox" value="fly"> 隔离反激</label>
+    <label><input type="checkbox" value="forward"> 有源钳位正激</label>
+    <label><input type="checkbox" value="pfc"> 两相交错 PFC</label>
+    <label><input type="checkbox" value="llc"> 半桥串联谐振 LLC</label>
+    <label><input type="checkbox" value="load"> 背靠背 Load Switch</label>
+    <button type="button" class="all">全选</button>
+    <button type="button" class="none">清空</button>
+    <span aria-live="polite"></span>
+  </fieldset>
+
+  <section id="buck">
+    <h2>同步 Buck 降压变换器</h2>
+    <p class="boards">Q1 上管主动硬开关 + Q2 下管同步续流（含 Lcsi 负反馈、Rodríguez 压降、Eberle Qrr 剥离与死区体二极管算法）</p>
+    <div class="layout">
+      <aside><p class="hint">点击拓扑中元件可高亮关联损耗项</p><svg class="circuit" viewBox="0 0 450 270"></svg></aside>
+      <div class="opbox"></div>
+      <div class="devpanel"></div>
+      <article hidden><div class="scroll"><table class="restable" data-live="true"><thead></thead><tbody></tbody></table></div></article>
+    </div>
+  </section>
+
+  <section id="bq">
+    <h2>NVDC 四开关 Buck-Boost</h2>
+    <p class="boards">按输入/输出电压自动判定切换桥臂，同步计入输入/电池通路管导通与 VGS 耐压校核</p>
+    <div class="layout">
+      <aside><p class="hint">点击拓扑中元件可高亮关联损耗项</p><svg class="circuit" viewBox="0 0 450 270"></svg></aside>
+      <div class="opbox"></div>
+      <div class="devpanel"></div>
+      <article hidden><div class="scroll"><table class="restable" data-live="true"><thead></thead><tbody></tbody></table></div></article>
+    </div>
+  </section>
+
+  <section id="fly">
+    <h2>隔离反激 Flyback</h2>
+    <p class="boards">自动判定 CCM/DCM；CCM 计开通/关断交叠与容性损耗，DCM 仅计关断交叠与谷底容性放电</p>
+    <div class="layout">
+      <aside><p class="hint">点击拓扑中元件可高亮关联损耗项</p><svg class="circuit" viewBox="0 0 450 270"></svg></aside>
+      <div class="opbox"></div>
+      <div class="devpanel"></div>
+      <article hidden><div class="scroll"><table class="restable" data-live="true"><thead></thead><tbody></tbody></table></div></article>
+    </div>
+  </section>
+
+  <section id="forward">
+    <h2>有源钳位正激 Forward</h2>
+    <p class="boards">原边 Q4/Q5 按 ZVS 开通 + 含 Lcsi 关断交叠；次级 Q1 计开通交叠/Coss/关断死区；Q2/Q3 按同步续流</p>
+    <div class="layout">
+      <aside><p class="hint">点击拓扑中元件可高亮关联损耗项</p><svg class="circuit" viewBox="0 0 450 270"></svg></aside>
+      <div class="opbox"></div>
+      <div class="devpanel"></div>
+      <article hidden><div class="scroll"><table class="restable" data-live="true"><thead></thead><tbody></tbody></table></div></article>
+    </div>
+  </section>
+
+  <section id="pfc">
+    <h2>两相交错 Boost PFC</h2>
+    <p class="boards">半工频周期 240 段逐角判定 CCM/DCM，逐段积分含 Lcsi 交叠并按 Xiong (2009) 扣除关断 Eoss 防重算</p>
+    <div class="layout">
+      <aside><p class="hint">点击拓扑中元件可高亮关联损耗项</p><svg class="circuit" viewBox="0 0 450 270"></svg></aside>
+      <div class="opbox"></div>
+      <div class="devpanel"></div>
+      <article hidden><div class="scroll"><table class="restable" data-live="true"><thead></thead><tbody></tbody></table></div></article>
+    </div>
+  </section>
+
+  <section id="llc">
+    <h2>半桥串联谐振 LLC</h2>
+    <p class="boards">结合死区时间与两管 Qoss 校核半桥 ZVS 换流电荷裕量（&lt;1.15× 标红预警），关断按电容缓冲模型评估</p>
+    <div class="layout">
+      <aside><p class="hint">点击拓扑中元件可高亮关联损耗项</p><svg class="circuit" viewBox="0 0 450 270"></svg></aside>
+      <div class="opbox"></div>
+      <div class="devpanel"></div>
+      <article hidden><div class="scroll"><table class="restable" data-live="true"><thead></thead><tbody></tbody></table></div></article>
+    </div>
+  </section>
+
+  <section id="load">
+    <h2>背靠背 Load Switch</h2>
+    <p class="boards">支持稳态导通、线性斜坡启动（浪涌电流与启动耗散能量）及关断保持模式</p>
+    <div class="layout">
+      <aside><p class="hint">点击拓扑中元件可高亮关联损耗项</p><svg class="circuit" viewBox="0 0 450 270"></svg></aside>
+      <div class="opbox"></div>
+      <div class="devpanel"></div>
+      <article hidden><div class="scroll"><table class="restable" data-live="true"><thead></thead><tbody></tbody></table></div></article>
+    </div>
+  </section>
+</main>
+
+<script src="web/schematics.js"></script>
+<script src="web/loss_engine.js"></script>
+<script src="web/sample_presets.js"></script>
+<script src="web/stage2_app.js"></script>
+<script src="web/brand_footer.js"></script>
+<script src="web/i18n_zh_en.js"></script>
+</body>
+</html>

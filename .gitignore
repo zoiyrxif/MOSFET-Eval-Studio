@@ -1,0 +1,26 @@
+# Runtime artifacts & generated outputs
+runs/s1_*/
+runs/s3_*/
+runtime_env.json
+
+# Vendor datasheets (do not redistribute third-party copyrighted PDFs)
+cache_pdfs/*.pdf
+
+# Local Python environments & portable JDK
+.venv/
+venv/
+tools/
+__pycache__/
+*.py[cod]
+
+# Compiled Java classes & externally fetched GeckoCIRCUITS JAR
+engine/java/classes/
+engine/java/*.jar
+*.class
+
+# OS & editor junk
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

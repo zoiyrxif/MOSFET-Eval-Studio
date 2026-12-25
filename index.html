@@ -1,0 +1,711 @@
+<!doctype html>
+<!--
+  MOSFET Eval Studio V1.1
+  Copyright (C) 2026 Aaron Fang (https://github.com/zoiyrxif/)
+  本工具由 Aaron Fang 发起、编著及开发。 / Initiated, authored, and developed by Aaron Fang.
+  License: GNU General Public License v3.0 (GPL-3.0) — see LICENSE file for details.
+  Integrates / 集成调用：
+    - GeckoCIRCUITS (https://github.com/geckocircuits/GeckoCIRCUITS, GPL-3.0)
+  Inspired by & Acknowledgements / 设计思路参考与致谢 (no source code copied):
+    - fetlib (https://github.com/fl4p/fetlib)
+    - transistordatabase (https://github.com/upb-lea/transistordatabase, GPL-3.0)
+  Provided "AS-IS" without warranty, for engineering evaluation reference only.
+-->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MOSFET Eval Studio — 功率 MOSFET 三阶段器件评估工作流</title>
+<link rel="stylesheet" href="web/index.css">
+</head>
+<body>
+<header class="hero">
+  <div class="hero-inner">
+    <div>
+      <span class="hero-badge"><span class="hero-dot"></span>功率半导体选型与验证套件 · 可分发模块化 Web 工作台</span>
+      <h1>MOSFET Eval Studio</h1>
+      <p class="lead">输入一个或多个规格书 PDF 链接或批量上传本地 PDF，自动识别厂商与型号、提取电参并完成全脚本化曲线数字化解析；按勾选模块无缝带参跳转至 7 拓扑电路损耗模型与 GeckoCIRCUITS 1.0 时域电路级仿真。</p>
+      <nav class="step-nav">
+        <a class="btn btn-hero" href="stage2_loss.html">⚡ 直接进入第二阶段：损耗计算模型</a>
+        <a class="btn btn-hero" href="stage3_gecko.html">🔬 直接进入第三阶段：Gecko 仿真验证</a>
+      </nav>
+    </div>
+    <div class="hero-art" aria-hidden="true">
+      <svg viewBox="0 0 360 128" fill="none">
+        <defs>
+          <linearGradient id="gWave" x1="0" y1="0" x2="360" y2="0" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#4de8c8"/>
+            <stop offset="55%" stop-color="#60c8f5"/>
+            <stop offset="100%" stop-color="#f7b955"/>
+          </linearGradient>
+        </defs>
+        <g stroke="rgba(199,236,228,0.16)" stroke-width="1">
+          <line x1="0" y1="26" x2="360" y2="26"/><line x1="0" y1="64" x2="360" y2="64"/><line x1="0" y1="102" x2="360" y2="102"/>
+          <line x1="60" y1="8" x2="60" y2="120"/><line x1="150" y1="8" x2="150" y2="120"/><line x1="240" y1="8" x2="240" y2="120"/><line x1="330" y1="8" x2="330" y2="120"/>
+        </g>
+        <!-- Stylized Buck / LLC switching & resonant traces -->
+        <path d="M12 96 L48 96 L56 26 L128 26 L136 96 L204 96 L212 26 L284 26 L292 96 L348 96" stroke="#4de8c8" stroke-width="2.2" stroke-linejoin="round"/>
+        <path d="M12 78 C52 78, 72 44, 128 38 C176 34, 196 86, 248 84 C290 82, 314 42, 348 40" stroke="url(#gWave)" stroke-width="2.6" stroke-linecap="round"/>
+        <circle cx="56" cy="26" r="3.6" fill="#4de8c8"/>
+        <circle cx="128" cy="38" r="3.6" fill="#60c8f5"/>
+        <circle cx="248" cy="84" r="3.6" fill="#f7b955"/>
+        <text x="16" y="18" fill="#a8dfd5" font-size="10.5" font-family="system-ui">Datasheet Curves → Loss Model → Gecko MNA</text>
+      </svg>
+      <div class="hero-stats">
+        <div class="hero-stat"><strong>Stage 1</strong><span>自动爬取 + 曲线族提取</span></div>
+        <div class="hero-stat"><strong>7 拓扑</strong><span>预设 JSON + 损耗对比</span></div>
+        <div class="hero-stat"><strong>Gecko 1.0</strong><span>实时 MNA 波形求解</span></div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<main class="container">
+  <section class="panel">
+    <div class="panel-banner">
+      <h2>工作流功能选择与各阶段介绍</h2>
+      <span class="pill">阶段一解析完成后，页首将自动生成对应阶段跳转入口</span>
+    </div>
+    <div class="panel-body">
+      <p class="hint">勾选本次评估需要联动的下游阶段；各阶段既可从阶段一结果页顺序跳转，也可作为独立模块化页面直接进入。</p>
+      <div class="stage-grid">
+        <article class="stage-card s1 active">
+          <div>
+            <div class="stage-top">
+              <div class="stage-title-wrap">
+                <span class="stage-num">01</span>
+                <div>
+                  <h3>阶段一 · 规格书自动爬取与曲线解析</h3>
+                  <div class="stage-sub">Crawler + Spec Parser + Auto Curve Extractor</div>
+                </div>
+              </div>
+              <label class="switch"><input type="checkbox" id="opt-s1" checked disabled> 默认执行</label>
+            </div>
+            <ul>
+              <li>支持同时输入多条规格书 PDF 直链或批量上传多个本地 PDF，无需手填厂商和型号，自动识别器件信息。</li>
+              <li>基于表格列坐标与合并单元格单位继承提取 BV、VGS、Vth、RDS(on)、Ciss/Coss/Crss、Qg/Qgd、Qrr 等电参。</li>
+              <li>纯脚本自动标定线性/对数坐标并提取全族特性曲线，输出原排版风格核对页并一键带参进入下游阶段。</li>
+            </ul>
+          </div>
+          <div class="stage-foot">
+            <span class="pill">输出独立阶段一结果页</span>
+          </div>
+        </article>
+
+        <article class="stage-card s2 active" id="card-s2">
+          <div>
+            <div class="stage-top">
+              <div class="stage-title-wrap">
+                <span class="stage-num">02</span>
+                <div>
+                  <h3>阶段二 · 多拓扑电路损耗计算模型</h3>
+                  <div class="stage-sub">7 Topologies + Unified Preset JSON</div>
+                </div>
+              </div>
+              <label class="switch"><input type="checkbox" id="opt-s2" checked> 启用本阶段</label>
+            </div>
+            <ul>
+              <li>完整保留原 7 拓扑工作流排版（同步 Buck、NVDC、反激、有源钳位正激、交错 PFC、半桥 LLC、Load Switch）。</li>
+              <li>支持一键带入阶段一器件电参，执行 BV/VGS 主筛、Vth 次筛、结温缩放、Lcsi 负反馈时序与 Qrr/Qoss 剥离。</li>
+              <li>支持全拓扑单 JSON 预设评估方案存取与多方案横向对比，输入条件后点击执行即输出明细。</li>
+            </ul>
+          </div>
+          <div class="stage-foot">
+            <span class="pill">沿用原第二部分排版</span>
+            <a class="btn" href="stage2_loss.html">单独打开阶段二 →</a>
+          </div>
+        </article>
+
+        <article class="stage-card s3 active" id="card-s3">
+          <div>
+            <div class="stage-top">
+              <div class="stage-title-wrap">
+                <span class="stage-num">03</span>
+                <div>
+                  <h3>阶段三 · GeckoCIRCUITS 时域仿真验证</h3>
+                  <div class="stage-sub">Unmodified GeckoCIRCUITS 1.0 MNA Solver</div>
+                </div>
+              </div>
+              <label class="switch"><input type="checkbox" id="opt-s3" checked> 启用本阶段</label>
+            </div>
+            <ul>
+              <li>完整保留原第三部分 7 拓扑校核汇总与参考波形，并在顶部嵌入实时参数化 GeckoCIRCUITS 1.0 求解器。</li>
+              <li>支持承接阶段二工况、导入统一预设 JSON 后手动选定方案或自定义参数，点击执行实时求解。</li>
+              <li>输出多通道 SVG 时域波形（含 PFC 60Hz/120Hz 母线包络与 180° 交错波形）及原始 CSV 数据。</li>
+            </ul>
+          </div>
+          <div class="stage-foot">
+            <span class="pill">沿用原第三部分排版</span>
+            <a class="btn" href="stage3_gecko.html">单独打开阶段三 →</a>
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-banner">
+      <div class="panel-title-group">
+        <h2>启动任务：输入规格书 PDF 链接或批量上传 PDF（自动识别厂商与型号）</h2>
+        <button type="button" class="info-icon-btn" id="btn-vendor-info" aria-label="查看常见供应商官网产品页" title="点击查看各大功率 MOSFET 厂商官方产品页快捷入口">i</button>
+      </div>
+      <span class="pill">支持多条 PDF 直链 + 多文件本地上传</span>
+    </div>
+    <div class="panel-body">
+      <div class="quick-chips">
+        <span>快捷追加示例 PDF 链接：</span>
+        <button type="button" class="chip" data-url="https://www.infineon.com/assets/row/public/documents/24/49/infineon-ipp-b-600n25n3-g-datasheet-en.pdf">+ Infineon IPB600N25N3G</button>
+        <button type="button" class="chip" data-url="https://www.vishay.com/docs/91153/91153.pdf">+ Vishay IRFI730G (91153)</button>
+        <button type="button" class="chip" data-url="https://www.onsemi.cn/download/data-sheet/pdf/nvb260n65s3-d.pdf">+ onsemi NVB260N65S3</button>
+        <button type="button" class="chip" data-url="https://assets.nexperia.com/documents/data-sheet/PSMN1R1-80ASF.pdf">+ Nexperia PSMN1R1-80ASF</button>
+      </div>
+
+      <form id="crawl-form">
+        <div class="batch-grid">
+          <div class="batch-card">
+            <div class="batch-head">
+              <label for="pdf-urls">方式一：输入规格书 PDF 直链（支持多条，每行一个）</label>
+              <button type="button" class="btn btn-sm" id="btn-clear-urls">清空链接</button>
+            </div>
+            <textarea id="pdf-urls" name="pdf_urls" rows="5" placeholder="每行粘贴一个规格书 PDF 直链（可同时粘贴多个，无需手填厂商和型号）：&#10;https://www.infineon.com/assets/row/public/documents/24/49/infineon-ipp-b-600n25n3-g-datasheet-en.pdf&#10;https://www.vishay.com/docs/91153/91153.pdf"></textarea>
+            <small class="batch-tip">提示：支持按行、逗号或分号分隔多条 <code>http(s)://...</code> 链接；系统将自动下载并从 PDF 内容中识别厂商、型号、封装与电参。</small>
+          </div>
+
+          <div class="batch-card">
+            <div class="batch-head">
+              <label for="local-pdfs">方式二：上传本地规格书 PDF（支持多选 / 拖拽 / 连续追加）</label>
+              <button type="button" class="btn btn-sm" id="btn-clear-files">清空文件</button>
+            </div>
+            <div class="dropzone" id="pdf-dropzone">
+              <input id="local-pdfs" type="file" accept=".pdf,application/pdf" multiple>
+              <div class="dropzone-copy">
+                <strong>点击选择或将多个 PDF 文件拖入此处</strong>
+                <span>可一次勾选多个 PDF，或多次追加，与左侧直链一起批量解析</span>
+              </div>
+            </div>
+            <div class="file-list" id="selected-files">
+              <span class="hint" style="margin:0">尚未选择本地 PDF 文件</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="launch-row">
+          <button type="submit" class="btn btn-primary btn-lg" id="run-btn">🚀 开始批量解析所选 PDF（自动识别厂商、型号与曲线）</button>
+          <span class="pill" id="batch-count-pill">待解析：0 条链接 + 0 个本地 PDF</span>
+        </div>
+      </form>
+
+      <div class="status-box" id="run-status" role="status"></div>
+      <div class="table-wrap" id="batch-results-wrap" hidden style="margin-top:14px">
+        <table>
+          <thead><tr><th>#</th><th>PDF 来源</th><th>状态</th><th>自动识别厂商 / 型号</th><th>曲线识别</th><th>页面跳转</th></tr></thead>
+          <tbody id="batch-results-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" id="env-panel">
+    <div class="panel-banner">
+      <h2>本地 Python 与运行环境一键检测</h2>
+      <div class="actions">
+        <span class="pill" id="env-pill">点击右侧按钮扫描本机全部 Python / 依赖与 JDK</span>
+        <button type="button" class="btn btn-primary" id="btn-env-check">🔍 一键检测本地 Python 与环境依赖</button>
+      </div>
+    </div>
+    <div class="panel-body">
+      <p class="hint">自动扫描本机全部 Python 解释器（系统 Python、venv、Conda、`py -0p`），逐一核对版本（3.9–3.14）、6 项必需依赖（<code>pymupdf</code> / <code>opencv-python</code> / <code>numpy</code> / <code>scipy</code> / <code>Pillow</code> / <code>beautifulsoup4</code>）、可选 OCR 与阶段三 Java JDK。检测到多个满足条件的环境时自动择优选定并写入配置；存在版本不匹配或依赖缺失时直接报告原因与安装命令。</p>
+      <div class="status-box" id="env-status" role="status"></div>
+      <div id="env-result" hidden>
+        <div class="env-summary" id="env-summary"></div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>选定</th>
+                <th>Python 版本与路径</th>
+                <th>检测结论</th>
+                <th>必需依赖（6 项）</th>
+                <th>可选增强</th>
+              </tr>
+            </thead>
+            <tbody id="env-tbody"></tbody>
+          </table>
+        </div>
+        <div id="env-fix" hidden></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-banner">
+      <h2>历史解析记录（独立阶段一结果页）</h2>
+      <div class="actions">
+        <button type="button" class="btn" id="refresh-runs">刷新列表</button>
+        <button type="button" class="btn btn-danger" id="clear-runs" title="清空后将删除本地 runs/ 目录中已经生成的全部缓存网页与仿真文件">🗑 清空历史</button>
+      </div>
+    </div>
+    <div class="panel-body">
+      <p class="hint">提示：点击“清空历史”将同时清除本地 <code>runs/</code> 目录中已经生成的全部缓存页面、叠加图与仿真输出（不影响预设方案与 <code>cache_pdfs/</code> 原始规格书缓存）。</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>任务 ID</th><th>厂商 / 型号</th><th>获取方式</th><th>曲线识别</th><th>页面跳转</th></tr></thead>
+          <tbody id="runs-tbody"><tr><td colspan="5" class="hint">正在加载历史记录...</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div id="vendor-info-modal" class="vendor-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="vendor-modal-title">
+  <div class="vendor-modal-dialog">
+    <div class="vendor-modal-head">
+      <h3 id="vendor-modal-title">自动爬取支持供应商清单（点击名称跳转官方 MOSFET 产品页）</h3>
+      <button type="button" class="vendor-modal-close" id="vendor-modal-close">关闭</button>
+    </div>
+    <div class="vendor-modal-body">
+      <div class="vendor-group">
+        <div class="vendor-group-title ok">✅ 支持自动抓取（已内置官网直链 / 型号页 / 开放 API 解析，共 12 家）</div>
+        <p class="vendor-group-note">输入厂商名称与完整器件型号即可尝试自动下载规格书 PDF；点击下方名称可直接打开对应厂商 MOSFET 产品页查询型号：</p>
+        <div class="vendor-chip-grid">
+          <a class="vendor-link-chip supported" href="https://www.ti.com/en-us/product-category/power-management/mosfets/products" target="_blank" rel="noopener">TI 德州仪器 ↗</a>
+          <a class="vendor-link-chip supported" href="https://www.infineon.com/products/power/mosfet" target="_blank" rel="noopener">Infineon 英飞凌 ↗</a>
+          <a class="vendor-link-chip supported" href="https://www.diodes.com/products/discrete/transistors/mosfets/" target="_blank" rel="noopener">Diodes 美台 ↗</a>
+          <a class="vendor-link-chip supported" href="https://www.onsemi.com/products/discrete-power-modules/mosfets" target="_blank" rel="noopener">onsemi 安森美 ↗</a>
+          <a class="vendor-link-chip supported" href="https://www.nexperia.com/products/mosfets/" target="_blank" rel="noopener">Nexperia 安世 ↗</a>
+          <a class="vendor-link-chip supported" href="https://www.vishay.com/en/mosfets/" target="_blank" rel="noopener">Vishay 威世 ↗</a>
+          <a class="vendor-link-chip supported" href="https://www.aosmd.com/products/mosfets" target="_blank" rel="noopener">AOS 万代 ↗</a>
+          <a class="vendor-link-chip supported" href="https://www.omnivision-group.com/products-list-nav/integrated-circuit/PowerMOSFET" target="_blank" rel="noopener">OmniVision 豪威 ↗</a>
+          <a class="vendor-link-chip supported" href="https://www.ween-semi.com/" target="_blank" rel="noopener">WeEn 瑞能 ↗</a>
+          <a class="vendor-link-chip supported" href="https://www.semipower.com.cn/" target="_blank" rel="noopener">SemiPower 芯派 ↗</a>
+          <a class="vendor-link-chip supported" href="https://www.gmesemi.com/" target="_blank" rel="noopener">GME 上海功成 ↗</a>
+          <a class="vendor-link-chip supported" href="https://www.alkaidsemi.com/" target="_blank" rel="noopener">Alkaid 瑶芯微 ↗</a>
+        </div>
+        <p class="vendor-group-foot">说明：若部分新料号或地区网络导致官网直链规则未命中，可直接粘贴 PDF 直链或本地上传 PDF。</p>
+      </div>
+
+      <div class="vendor-group">
+        <div class="vendor-group-title warn">⚠️ 暂不支持自动抓取（需手动下载后使用“上传本地 PDF”或“指定 PDF 直链”）</div>
+        <p class="vendor-group-note">下列厂商及未列出的其他供应商因官网存在登录鉴权、WAF / 人机验证码拦截、动态下载令牌或非固定 PDF 路径，本工具不绕过验证码与反爬限制；可点击名称跳转其官方 MOSFET 产品页手动下载规格书后，通过本页“上传本地 PDF”完整执行第一阶段解析：</p>
+        <div class="vendor-chip-grid">
+          <a class="vendor-link-chip unsupported" href="https://www.st.com/en/power-transistors/power-mosfets.html" target="_blank" rel="noopener">ST 意法半导体 ↗</a>
+          <a class="vendor-link-chip unsupported" href="https://www.rohm.com/products/mosfets" target="_blank" rel="noopener">ROHM 罗姆 ↗</a>
+          <a class="vendor-link-chip unsupported" href="https://toshiba.semicon-storage.com/ap-en/product/transistor/mosfet.html" target="_blank" rel="noopener">Toshiba 东芝 ↗</a>
+          <a class="vendor-link-chip unsupported" href="https://www.silan.com.cn/en/index.php?g=Home&m=Products&a=index&id=4" target="_blank" rel="noopener">Silan 士兰微 ↗</a>
+          <a class="vendor-link-chip unsupported" href="https://www.crmicro.com/" target="_blank" rel="noopener">CRMicro 华润微 ↗</a>
+          <a class="vendor-link-chip unsupported" href="https://www.jjwdz.com/" target="_blank" rel="noopener">JJW 捷捷微电 ↗</a>
+          <a class="vendor-link-chip unsupported" href="https://www.ncepower.com/" target="_blank" rel="noopener">NCEPower 新洁能 ↗</a>
+          <a class="vendor-link-chip unsupported" href="https://www.sanan-semiconductor.com/" target="_blank" rel="noopener">Sanan 三安半导体 ↗</a>
+          <a class="vendor-link-chip unsupported" href="https://www.basicsemi.com/" target="_blank" rel="noopener">BASiC 基本半导体 ↗</a>
+        </div>
+        <p class="vendor-group-foot">提示：所有未在上方“支持自动抓取”名单中的其他厂商（如 Wolfspeed、东微半导、宏微科技、固锝、银河微电等）均归属需手动上传/直链类别；上传 PDF 后的电参提取与曲线数字化对国内外主流厂商均适用。</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const optS2 = document.getElementById('opt-s2');
+const optS3 = document.getElementById('opt-s3');
+const vendorModal = document.getElementById('vendor-info-modal');
+const openVendorModal = () => vendorModal && vendorModal.classList.add('open');
+const closeVendorModal = () => vendorModal && vendorModal.classList.remove('open');
+document.getElementById('btn-vendor-info')?.addEventListener('click', openVendorModal);
+document.getElementById('vendor-modal-close')?.addEventListener('click', closeVendorModal);
+vendorModal?.addEventListener('click', ev => { if (ev.target === vendorModal) closeVendorModal(); });
+document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && vendorModal?.classList.contains('open')) closeVendorModal(); });
+const syncCard = () => {
+  document.getElementById('card-s2').classList.toggle('active', optS2.checked);
+  document.getElementById('card-s3').classList.toggle('active', optS3.checked);
+};
+optS2.onchange = syncCard; optS3.onchange = syncCard;
+
+const pdfUrlsEl = document.getElementById('pdf-urls');
+const localPdfsEl = document.getElementById('local-pdfs');
+const dropzoneEl = document.getElementById('pdf-dropzone');
+const selectedFilesEl = document.getElementById('selected-files');
+const batchCountPill = document.getElementById('batch-count-pill');
+const queuedFiles = [];
+
+function parseUrlLines() {
+  return (pdfUrlsEl.value || '')
+    .split(/[\r\n;]+/)
+    .map(s => s.trim())
+    .filter(s => /^https?:\/\//i.test(s));
+}
+function escapeHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+}
+function safeRunHref(rel) {
+  const s = String(rel || '').replace(/^\/+/, '');
+  if (!/^[A-Za-z0-9_.\-/]+$/.test(s) || s.includes('..')) return '#';
+  return escapeHtml(pageHref(s));
+}
+function updateBatchCounter() {
+  const urls = parseUrlLines();
+  batchCountPill.textContent = '待解析：' + urls.length + ' 条链接 + ' + queuedFiles.length + ' 个本地 PDF';
+}
+function renderSelectedFiles() {
+  if (!queuedFiles.length) {
+    selectedFilesEl.innerHTML = '<span class="hint" style="margin:0">尚未选择本地 PDF 文件</span>';
+  } else {
+    selectedFilesEl.innerHTML = queuedFiles.map((f, idx) => {
+      const kb = f.size >= 1048576 ? (f.size / 1048576).toFixed(2) + ' MB' : Math.max(1, Math.round(f.size / 1024)) + ' KB';
+      return '<span class="file-chip"><span>📄 ' + escapeHtml(f.name) + ' <small>(' + kb + ')</small></span>' +
+        '<button type="button" class="file-rm" data-idx="' + idx + '" aria-label="移除">×</button></span>';
+    }).join('');
+    selectedFilesEl.querySelectorAll('.file-rm').forEach(b => {
+      b.onclick = () => { queuedFiles.splice(+b.dataset.idx, 1); renderSelectedFiles(); };
+    });
+  }
+  updateBatchCounter();
+}
+function addFiles(fileList) {
+  let skipped = 0;
+  for (const f of Array.from(fileList || [])) {
+    if (!f.name.toLowerCase().endsWith('.pdf') && f.type !== 'application/pdf') { skipped++; continue; }
+    if (!queuedFiles.some(x => x.name === f.name && x.size === f.size && x.lastModified === f.lastModified)) queuedFiles.push(f);
+  }
+  renderSelectedFiles();
+  if (skipped > 0) {
+    const box = document.getElementById('run-status');
+    box.className = 'status-box show err';
+    box.textContent = '已跳过 ' + skipped + ' 个非 PDF 文件，仅支持 .pdf 格式规格书。';
+  }
+}
+
+pdfUrlsEl.addEventListener('input', updateBatchCounter);
+document.getElementById('btn-clear-urls').onclick = () => { pdfUrlsEl.value = ''; updateBatchCounter(); };
+document.getElementById('btn-clear-files').onclick = () => { queuedFiles.length = 0; localPdfsEl.value = ''; renderSelectedFiles(); };
+localPdfsEl.onchange = () => { addFiles(localPdfsEl.files); localPdfsEl.value = ''; };
+dropzoneEl.addEventListener('dragover', ev => { ev.preventDefault(); dropzoneEl.classList.add('dragover'); });
+dropzoneEl.addEventListener('dragleave', () => dropzoneEl.classList.remove('dragover'));
+dropzoneEl.addEventListener('drop', ev => { ev.preventDefault(); dropzoneEl.classList.remove('dragover'); addFiles(ev.dataTransfer?.files); });
+
+document.querySelectorAll('.chip').forEach(btn => {
+  btn.onclick = () => {
+    const u = btn.dataset.url;
+    if (!u) return;
+    const cur = parseUrlLines();
+    if (!cur.includes(u)) {
+      pdfUrlsEl.value = (pdfUrlsEl.value.trim() ? pdfUrlsEl.value.trim() + '\n' : '') + u;
+      updateBatchCounter();
+    }
+  };
+});
+renderSelectedFiles();
+
+const API_BASE = location.protocol === 'file:' ? 'http://127.0.0.1:8765' : '';
+const pageHref = (rel) => location.protocol === 'file:' ? (API_BASE + '/' + rel.replace(/^\//, '')) : rel;
+
+function offlinePromptHtml() {
+  return '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px">' +
+    '<div><b>未检测到本地后端服务（<code>http://127.0.0.1:8765</code>）</b>：浏览器静态页面需连接本地服务以执行联网爬取、环境检测与 Gecko 仿真。<br>' +
+    '<small>首次使用请先双击一次目录内的 <code>注册网页一键启动协议.bat</code>（只需一次），之后即可直接点击右侧按钮在网页内一键启动；也可直接双击 <code>launch_studio.vbs</code>（无黑窗）或 <code>start_studio.bat</code>。</small></div>' +
+    '<button type="button" class="btn btn-primary" onclick="window.__launchLocalServer()">⚡ 一键启动本地服务</button>' +
+  '</div>';
+}
+
+window.__launchLocalServer = async function () {
+  const box = document.getElementById('run-status');
+  box.className = 'status-box show';
+  box.innerHTML = '<div>正在唤醒本地后端服务（<code>mosfet-studio://start-bg</code>）... 如浏览器弹窗请点击“打开/允许”；若 5 秒内无反应，请先双击一次目录内的 <code>注册网页一键启动协议.bat</code> 或直接双击 <code>launch_studio.vbs</code>。</div><div class="progress-track"><div class="progress-bar"></div></div>';
+  try {
+    const a = document.createElement('a');
+    a.href = 'mosfet-studio://start-bg';
+    a.style.display = 'none';
+    document.body.append(a);
+    a.click();
+    a.remove();
+  } catch {}
+  for (let i = 0; i < 20; i++) {
+    await new Promise(r => setTimeout(r, 500));
+    try {
+      const r = await fetch('http://127.0.0.1:8765/api/runs');
+      if (r.ok) {
+        box.className = 'status-box show';
+        box.innerHTML = '<b>✅ 本地后端服务已成功启动并连接（<code>http://127.0.0.1:8765</code>）！</b>现在可以直接点击“开始自动爬取”或“一键检测本地 Python 与环境依赖”。';
+        loadRuns();
+        return true;
+      }
+    } catch {}
+  }
+  box.className = 'status-box show err';
+  box.innerHTML = '未能自动唤醒本地服务：如为首次在本机使用，请先双击一次目录内的 <code>注册网页一键启动协议.bat</code> 完成协议绑定（无需管理员权限），或直接双击 <code>launch_studio.vbs</code> 无黑窗启动。<div style="margin-top:8px"><button type="button" class="btn" onclick="window.__launchLocalServer()">↻ 重试一键启动</button></div>';
+  return false;
+};
+
+async function loadRuns() {
+  const tb = document.getElementById('runs-tbody');
+  const box = document.getElementById('run-status');
+  try {
+    const r = await fetch(API_BASE + '/api/runs');
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const data = await r.json();
+    const list = data.runs || [];
+    if (location.protocol === 'file:' && !box.classList.contains('show')) {
+      box.className = 'status-box show';
+      box.innerHTML = '已自动连接本地后端服务（<code>http://127.0.0.1:8765</code>），可直接点击上方按钮联网爬取并执行三阶段解析。';
+    }
+    if (!list.length) {
+      tb.innerHTML = '<tr><td colspan="5" class="hint">暂无历史解析记录，请在上方输入规格书 PDF 链接或上传本地 PDF 启动首次解析。</td></tr>';
+      return;
+    }
+    tb.innerHTML = list.map(item => {
+      const qs = 'run=' + encodeURIComponent(item.run_id) + '&autofill=1&s2=' + (optS2.checked ? 1 : 0) + '&s3=' + (optS3.checked ? 1 : 0);
+      return '<tr>' +
+        '<td><code>' + escapeHtml(item.run_id) + '</code></td>' +
+        '<td><b>' + escapeHtml(item.vendor || '—') + '</b> · ' + escapeHtml(item.part) + '</td>' +
+        '<td>' + escapeHtml(item.source_type || '—') + '</td>' +
+        '<td>' + (item.plots_ok ?? 0) + ' 图 / ' + (item.series_count ?? 0) + ' 曲线</td>' +
+        '<td class="actions">' +
+          '<a class="btn" href="' + safeRunHref(item.result_url) + '">📄 阶段一结果页</a>' +
+          '<a class="btn" href="' + escapeHtml(pageHref('stage2_loss.html?' + qs)) + '">⚡ 阶段二损耗</a>' +
+          '<a class="btn" href="' + escapeHtml(pageHref('stage3_gecko.html?' + qs)) + '">🔬 阶段三仿真</a>' +
+        '</td></tr>';
+    }).join('');
+  } catch (err) {
+    if (location.protocol === 'file:') {
+      box.className = 'status-box show';
+      box.innerHTML = offlinePromptHtml();
+    }
+    tb.innerHTML = '<tr><td colspan="5" class="hint">未检测到本地后端服务（127.0.0.1:8765）：可点击上方“⚡ 一键启动本地服务”或双击 launch_studio.vbs 后刷新。</td></tr>';
+  }
+}
+document.getElementById('refresh-runs').onclick = loadRuns;
+document.getElementById('clear-runs').onclick = async () => {
+  if (!confirm('确定要清空全部历史解析记录吗？\n\n注意：清空后将永久清除本地 runs/ 目录中已经生成的全部缓存页面、叠加图及仿真输出文件（不影响预设方案与原始 PDF 缓存）。')) return;
+  const btn = document.getElementById('clear-runs');
+  const box = document.getElementById('run-status');
+  btn.disabled = true;
+  try {
+    const r = await fetch(API_BASE + '/api/runs/clear', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    const res = await r.json();
+    if (!r.ok || !res.ok) throw new Error(res.error || '清空失败');
+    box.className = 'status-box show';
+    box.textContent = '已清空历史记录，并清除本地 ' + (res.deleted ?? 0) + ' 个已生成的缓存页面目录。';
+    loadRuns();
+  } catch (err) {
+    box.className = 'status-box show err';
+    if (String(err.message || '').toLowerCase().includes('failed to fetch')) {
+      box.innerHTML = offlinePromptHtml();
+    } else {
+      box.textContent = '清空历史失败：' + err.message;
+    }
+  } finally {
+    btn.disabled = false;
+  }
+};
+loadRuns();
+
+async function runEnvCheck() {
+  const btn = document.getElementById('btn-env-check');
+  const pill = document.getElementById('env-pill');
+  const st = document.getElementById('env-status');
+  const resBox = document.getElementById('env-result');
+  const sumEl = document.getElementById('env-summary');
+  const tb = document.getElementById('env-tbody');
+  const fixEl = document.getElementById('env-fix');
+
+  btn.disabled = true;
+  st.className = 'status-box show';
+  st.innerHTML = '<div>正在扫描本机全部 Python 解释器、逐一校验版本号与 6 项必需依赖包，并检查阶段三 Java JDK...</div><div class="progress-track"><div class="progress-bar"></div></div>';
+
+  try {
+    const resp = await fetch(API_BASE + '/api/env-check');
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) throw new Error(data.error || '环境检测接口返回异常');
+
+    const sel = data.selected_python;
+    const java = data.java || {};
+    pill.textContent = data.all_ok
+      ? ('环境全部就绪 · Python ' + sel.version + ' + JDK')
+      : sel
+        ? ('Python ' + sel.version + ' 就绪 · 阶段三 JDK 待配置')
+        : '发现版本不匹配或依赖缺失';
+
+    st.className = 'status-box show' + (sel ? '' : ' err');
+    st.textContent = data.summary_zh;
+
+    const pyCardCls = sel ? 'ok' : 'err';
+    const javaCardCls = java.ok ? 'ok' : 'warn';
+    sumEl.innerHTML =
+      '<div class="env-kpi ' + pyCardCls + '"><strong>已自动选定的 Python 环境</strong>' +
+        '<div class="val">' + (sel ? ('Python ' + sel.version) : '无完全满足条件的环境') + '</div>' +
+        '<small>' + (sel ? sel.path : ('要求：' + data.requirement + '，且需装齐全部 6 项必需依赖')) + '</small></div>' +
+      '<div class="env-kpi ' + (data.usable_count > 0 ? 'ok' : 'err') + '"><strong>本机扫描统计</strong>' +
+        '<div class="val">' + data.usable_count + ' / ' + data.total_count + ' 个 Python 环境满足全部条件</div>' +
+        '<small>' + (data.usable_count > 1 ? '检测到多个可用环境，已自动选定首个满足条件的环境并保存配置。' : data.usable_count === 1 ? '已自动锁定唯一满足条件的环境。' : '请参考下方表格中的缺失项执行一键安装命令。') + '</small></div>' +
+      '<div class="env-kpi ' + javaCardCls + '"><strong>阶段三 Java JDK（GeckoCIRCUITS 1.0）</strong>' +
+        '<div class="val">' + (java.ok ? java.version : '未检测到 javac / java') + '</div>' +
+        '<small>' + (java.ok ? java.javac : '不影响阶段一与阶段二；如需运行阶段三实时仿真，请安装 JDK 11+ 并加入 PATH。') + '</small></div>';
+
+    const envs = data.environments || [];
+    if (!envs.length) {
+      tb.innerHTML = '<tr><td colspan="5" class="hint">未扫描到任何本地 Python 解释器。</td></tr>';
+    } else {
+      tb.innerHTML = envs.map(e => {
+        const reqTags = (data.dependencies || []).filter(d => d.required).map(d => {
+          const pk = e.packages?.[d.package];
+          return pk?.ok
+            ? '<span class="tag ok">' + d.package + ' ' + pk.version + '</span>'
+            : '<span class="tag err">缺 ' + d.package + '</span>';
+        }).join('');
+        const optTags = (data.dependencies || []).filter(d => !d.required).map(d => {
+          const pk = e.packages?.[d.package];
+          return pk?.ok
+            ? '<span class="tag ok">' + d.package + '</span>'
+            : '<span class="tag opt">未装 ' + d.package + '（可选）</span>';
+        }).join('');
+        const selBadge = e.selected
+          ? '<span class="tag sel">已自动选定</span>' + (e.is_current ? '<br><span class="tag ok">当前运行</span>' : '')
+          : (e.usable ? '<span class="tag ok">备选可用</span>' : '<span class="tag err">不满足</span>');
+        const verLine = e.version
+          ? ('<b>Python ' + e.version + '</b>' + (e.version_ok ? '' : ' <span class="tag err">版本不匹配</span>'))
+          : '<span class="tag err">执行失败</span>';
+        return '<tr class="' + (e.selected ? 'env-selected' : '') + '">' +
+          '<td>' + selBadge + '</td>' +
+          '<td>' + verLine + '<br><code>' + e.path + '</code></td>' +
+          '<td>' + (e.status_zh || e.status) + (e.error ? '<br><small style="color:#8c241d">' + e.error + '</small>' : '') + '</td>' +
+          '<td>' + reqTags + '</td>' +
+          '<td>' + optTags + '</td>' +
+        '</tr>';
+      }).join('');
+    }
+
+    if (data.install_cmd) {
+      fixEl.hidden = false;
+      fixEl.innerHTML = '<div class="cmd-box"><code>' + data.install_cmd + '</code><button type="button" class="btn" id="btn-copy-pip">复制安装命令</button></div>';
+      document.getElementById('btn-copy-pip').onclick = () => {
+        navigator.clipboard?.writeText(data.install_cmd);
+        document.getElementById('btn-copy-pip').textContent = '已复制 ✓';
+      };
+    } else {
+      fixEl.hidden = true;
+      fixEl.innerHTML = '';
+    }
+    resBox.hidden = false;
+  } catch (err) {
+    st.className = 'status-box show err';
+    if (String(err.message || '').toLowerCase().includes('failed to fetch')) {
+      st.innerHTML = offlinePromptHtml();
+    } else {
+      st.textContent = '环境检测失败：' + err.message;
+    }
+  } finally {
+    btn.disabled = false;
+  }
+}
+document.getElementById('btn-env-check').onclick = runEnvCheck;
+
+async function fileToBase64(file) {
+  const buf = await file.arrayBuffer();
+  const bytes = new Uint8Array(buf);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 32768) bin += String.fromCharCode(...bytes.subarray(i, i + 32768));
+  return btoa(bin);
+}
+
+document.getElementById('crawl-form').onsubmit = async (ev) => {
+  ev.preventDefault();
+  const btn = document.getElementById('run-btn');
+  const box = document.getElementById('run-status');
+  const wrap = document.getElementById('batch-results-wrap');
+  const tbody = document.getElementById('batch-results-tbody');
+
+  const urls = parseUrlLines();
+  const tasks = [
+    ...urls.map(u => ({ kind: 'url', label: u, url: u })),
+    ...queuedFiles.map(f => ({ kind: 'file', label: f.name, file: f })),
+  ];
+  if (!tasks.length) {
+    box.className = 'status-box show err';
+    box.textContent = '请至少输入一条 PDF 直链（以 http:// 或 https:// 开头），或上传至少一个本地 PDF 文件。';
+    return;
+  }
+
+  btn.disabled = true;
+  wrap.hidden = false;
+  tbody.innerHTML = tasks.map((t, i) =>
+    '<tr id="batch-row-' + i + '">' +
+      '<td>' + (i + 1) + '</td>' +
+      '<td style="word-break:break-all;max-width:340px"><code>' + escapeHtml(t.label) + '</code></td>' +
+      '<td class="b-st"><span class="tag opt">等待中</span></td>' +
+      '<td class="b-dev">—</td>' +
+      '<td class="b-cnt">—</td>' +
+      '<td class="b-act actions">—</td>' +
+    '</tr>'
+  ).join('');
+
+  let okCount = 0, failCount = 0, lastOkUrl = '';
+  for (let i = 0; i < tasks.length; i++) {
+    const t = tasks[i];
+    const row = document.getElementById('batch-row-' + i);
+    row.querySelector('.b-st').innerHTML = '<span class="tag sel">解析中...</span>';
+    box.className = 'status-box show';
+    box.innerHTML = '<div>正在执行批量解析（<b>' + (i + 1) + ' / ' + tasks.length + '</b>）：<code>' + escapeHtml(t.label) + '</code> → 自动识别厂商/型号、提取表格电参与曲线族，请稍候...</div><div class="progress-track"><div class="progress-bar"></div></div>';
+
+    try {
+      const payload = {
+        enable_stage2: optS2.checked,
+        enable_stage3: optS3.checked,
+      };
+      if (t.kind === 'url') {
+        payload.direct_url = t.url;
+      } else {
+        payload.pdf_base64 = await fileToBase64(t.file);
+        payload.pdf_filename = t.file.name;
+      }
+      const resp = await fetch(API_BASE + '/api/stage1/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const res = await resp.json();
+      if (!resp.ok || !res.ok) {
+        const detail = Array.isArray(res.tried) && res.tried.length
+          ? ('（' + res.tried.slice(0, 2).map(x => x.result).join('；') + '）')
+          : '';
+        throw new Error((res.error || res.reason || '解析失败') + detail);
+      }
+      okCount++;
+      const safeS1Href = safeRunHref(res.result_url);
+      lastOkUrl = safeS1Href !== '#' ? pageHref(String(res.result_url || '').replace(/^\/+/, '')) : '';
+      const qs = 'run=' + encodeURIComponent(res.run_id) + '&autofill=1&s2=' + (optS2.checked ? 1 : 0) + '&s3=' + (optS3.checked ? 1 : 0);
+      row.querySelector('.b-st').innerHTML = '<span class="tag ok">完成</span>';
+      row.querySelector('.b-dev').innerHTML = '<b>' + escapeHtml(res.vendor || '—') + '</b> · ' + escapeHtml(res.part || '—');
+      row.querySelector('.b-cnt').textContent = (res.plots_ok ?? 0) + ' 图 / ' + (res.series_count ?? 0) + ' 曲线';
+      row.querySelector('.b-act').innerHTML =
+        '<a class="btn btn-sm" href="' + safeS1Href + '">📄 阶段一</a>' +
+        '<a class="btn btn-sm" href="' + escapeHtml(pageHref('stage2_loss.html?' + qs)) + '">⚡ 阶段二</a>' +
+        '<a class="btn btn-sm" href="' + escapeHtml(pageHref('stage3_gecko.html?' + qs)) + '">🔬 阶段三</a>';
+    } catch (err) {
+      failCount++;
+      const msg = String(err.message || err);
+      row.querySelector('.b-st').innerHTML = '<span class="tag err">失败</span>';
+      row.querySelector('.b-dev').innerHTML = '<small style="color:#8c241d">' + escapeHtml(msg) + '</small>';
+      if (msg.toLowerCase().includes('failed to fetch')) {
+        box.className = 'status-box show err';
+        box.innerHTML = offlinePromptHtml();
+        break;
+      }
+    }
+  }
+
+  loadRuns();
+  btn.disabled = false;
+  if (!box.classList.contains('err')) {
+    box.className = 'status-box show' + (okCount === 0 ? ' err' : '');
+    if (tasks.length === 1 && okCount === 1 && lastOkUrl) {
+      box.innerHTML = '<b>解析完成！</b>正在自动打开第一阶段结果页... <a class="btn btn-primary" href="' + escapeHtml(lastOkUrl) + '">立即查看结果页 →</a>';
+      setTimeout(() => { window.location.href = lastOkUrl; }, 700);
+    } else {
+      box.innerHTML = '<b>批量解析结束：</b>成功 <b>' + okCount + '</b> 份，失败 <b>' + failCount + '</b> 份。可点击下方列表中的“阶段一 / 阶段二 / 阶段三”按钮查看每份结果，或直接进入第二阶段统一调用全部已识别器件。';
+    }
+  }
+};
+</script>
+<script src="web/brand_footer.js"></script>
+<script src="web/i18n_zh_en.js"></script>
+</body>
+</html>
