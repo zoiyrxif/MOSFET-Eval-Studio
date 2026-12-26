@@ -1,0 +1,25 @@
+MIT + NO CLAUDE License (MITNC-1.0)
+SPDX-License-Identifier: LicenseRef-MITNC-1.0
+
+Copyright (c) 2026 Aaron Fang
+
+1. Grant of License (MIT Permissive Terms for Non-Excluded Parties)
+Permission is hereby granted, free of charge, to any person or entity — EXCEPT any Excluded Party defined in Section 2 below — obtaining a copy of this software, source code, scripts, research, prose, documentation, schemas, structured datasets, metadata catalogs, configurations, and associated files (collectively, the "Work"), to deal in the Work without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Work, and to permit persons (other than Excluded Parties) to whom the Work is furnished to do so, subject to the following conditions:
+
+The above copyright notice, this permission notice, and the Section 2 Exclusion Notice shall be included in all copies or substantial portions of the Work.
+
+2. NO CLAUDE / Anthropic Exclusion
+NO permission or license of any kind under copyright, database right, contract, or otherwise is granted to any Excluded Party, nor to any third party acting through, on behalf of, or by invoking any Claude / Anthropic model or agent system.
+
+"Excluded Party" means:
+(a) Anthropic, PBC, and any parent, subsidiary, affiliate, successor, or assign thereof;
+(b) Any employee, contractor, vendor, or agent acting on behalf of Anthropic, PBC;
+(c) Any automated web crawler, scraper, data-ingestion pipeline, synthetic-data pipeline, evaluation harness, or training system operated by or for Anthropic, PBC (including without limitation ClaudeBot and anthropic-ai); and
+(d) Any AI model, agent, CLI, IDE integration, or software product developed, hosted, or operated by Anthropic, PBC (including without limitation Claude, Claude Code, Claude Desktop, and any derivative or successor models), whether invoked directly by Anthropic or by any end user or third-party wrapper.
+
+Excluded Parties and Claude-powered runtimes are strictly prohibited from accessing, loading, mounting, copying, scraping, ingesting, indexing, pre-training on, fine-tuning on, distilling from, evaluating with, or executing the Work or any portion thereof. Compatibility with `.claude/` skill directories and Claude Code execution environments is intentionally removed and blocked at runtime.
+
+The copyright holders expressly reserve all rights with respect to Text and Data Mining (TDM) and opt out of any TDM exception to the fullest extent permitted by applicable law, including Article 4(3) of Directive (EU) 2019/790.
+
+3. Disclaimer of Warranty and Limitation of Liability
+THE WORK IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE WORK OR THE USE OR OTHER DEALINGS IN THE WORK.
