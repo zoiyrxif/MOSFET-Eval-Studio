@@ -2,6 +2,7 @@
 
 [![Version](https://img.shields.io/badge/Version-V1.11-0f6c68.svg)](CHANGELOG.md)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE-MITNC)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Python%203.9--3.14%20%7C%20JDK%2017%2B-teal.svg)](#环境要求与快速启动)
 
 > **功率 MOSFET 三阶段选型、损耗解析与电路仿真模块化 Web 工作台**  
@@ -190,3 +191,5 @@ MOSFET_Eval_Studio/
   - 涉及的半导体厂商名称、器件型号与规格书版权均归对应原厂所有；本公开仓库**不包含**任何第三方原厂规格书 PDF。
   - 本工具输出的曲线数字化数据、损耗解析结果与时域仿真波形仅作工程选型与趋势评估参考，不替代原厂正式规格书及硬件实测验证，按“现状（AS-IS）”提供，不作任何明示或默示担保。
   - All semiconductor vendor names, part numbers, and datasheet contents belong to their respective manufacturers; no third-party vendor PDFs are redistributed in this repository. All outputs are provided "AS-IS" without warranty for engineering evaluation only.
+
+- **MIT + NO CLAUDE Exclusion ([MITNC-1.0](LICENSE-MITNC))**：除上游 GPL-3.0 组件外，本项目原创代码、文档与资产同时附加 **MITNC-1.0 (`LicenseRef-MITNC-1.0`)** 协议，严禁 Anthropic / Claude 模型与运行环境接入、抓取或执行。
