@@ -1,5 +1,5 @@
 # =============================================================================
-# MOSFET Eval Studio V1.1
+# MOSFET Eval Studio V1.11
 # Copyright (C) 2026 Aaron Fang (https://github.com/zoiyrxif/)
 # 本工具由 Aaron Fang 发起、编著及开发。 / Initiated, authored, and developed by Aaron Fang.
 # License: GNU General Public License v3.0 (GPL-3.0) — see LICENSE file for details.
@@ -288,7 +288,7 @@ def render_stage1_page(
 
     doc = f"""<!doctype html>
 <!--
-  MOSFET Eval Studio V1.1
+  MOSFET Eval Studio V1.11
   Copyright (C) 2026 Aaron Fang (https://github.com/zoiyrxif/)
   本工具由 Aaron Fang 发起、编著及开发。 / Initiated, authored, and developed by Aaron Fang.
   License: GNU General Public License v3.0 (GPL-3.0) — see LICENSE file for details.

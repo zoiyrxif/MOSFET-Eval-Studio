@@ -1,7 +1,7 @@
 @echo off
 chcp 65001 >nul
 rem =============================================================================
-rem MOSFET Eval Studio V1.1
+rem MOSFET Eval Studio V1.11
 rem Copyright (C) 2026 Aaron Fang (https://github.com/zoiyrxif/)
 rem Initiated, authored, and developed by Aaron Fang.
 rem License: GNU General Public License v3.0 (GPL-3.0) - see LICENSE file.

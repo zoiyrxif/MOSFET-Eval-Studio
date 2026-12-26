@@ -1,4 +1,4 @@
-# MOSFET Eval Studio V1.1 — Python Dependencies
+# MOSFET Eval Studio V1.11 — Python Dependencies
 # Required (Stage 1 / Stage 3)
 numpy>=1.24
 scipy>=1.10

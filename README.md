@@ -1,6 +1,6 @@
-# MOSFET Eval Studio (V1.1)
+# MOSFET Eval Studio (V1.11)
 
-[![Version](https://img.shields.io/badge/Version-V1.1-0f6c68.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-V1.11-0f6c68.svg)](CHANGELOG.md)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Python%203.9--3.14%20%7C%20JDK%2017%2B-teal.svg)](#环境要求与快速启动)
 

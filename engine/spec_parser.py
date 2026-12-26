@@ -1,5 +1,5 @@
 # =============================================================================
-# MOSFET Eval Studio V1.1
+# MOSFET Eval Studio V1.11
 # Copyright (C) 2026 Aaron Fang (https://github.com/zoiyrxif/)
 # 本工具由 Aaron Fang 发起、编著及开发。 / Initiated, authored, and developed by Aaron Fang.
 # License: GNU General Public License v3.0 (GPL-3.0) — see LICENSE file for details.
@@ -356,6 +356,20 @@ def _extract_slots_from_cols(
             slots["val"] = nums_only[0]
             if len(nums_only) >= 2:
                 slots["max"] = nums_only[-1]
+
+    # Single-column Value summary tables (e.g. Infineon p.1 'RDS(on),max 125 mΩ' or 'Qg,typ 36 nC'):
+    # route explicit ,max / ,typ / ,min parameter qualifiers into their true semantic slot instead of generic 'val'.
+    if slots["val"] is not None and slots["min"] is None and slots["typ"] is None and slots["max"] is None:
+        left_label = " ".join(w[4] for w in row["words"] if 0.5 * (w[0] + w[2]) < left_val_x)
+        if re.search(r"(?:[,\._]max\b|\bmax\.(?:\s|$))", left_label, re.I):
+            slots["max"] = slots["val"]
+            slots["val"] = None
+        elif re.search(r"(?:[,\._]typ\b|\btyp\.(?:\s|$))", left_label, re.I):
+            slots["typ"] = slots["val"]
+            slots["val"] = None
+        elif re.search(r"(?:[,\._]min\b|\bmin\.(?:\s|$))", left_label, re.I):
+            slots["min"] = slots["val"]
+            slots["val"] = None
     return slots
 
 
@@ -538,13 +552,43 @@ def _pick_from_slots(slots: dict[str, float | None], prefer: str = "typ") -> flo
 
 
 def _detect_package(rows: list[dict[str, Any]], part: str, head_txt: str) -> str:
-    """Detect package from pre-extracted rows, matching multi-part tables (e.g., IPB -> PG-TO263-3)."""
+    """Detect package from pre-extracted rows across pages 1-3 (handles CoolMOS PG-TO 247-3, PG-VSON-4, PG-HSOF-8, ThinPAK, etc.)."""
+    def _clean_pkg_text(s: str) -> str:
+        s = re.sub(r"[\x00-\x1f\xa0]+", " ", s)
+        s = re.sub(r"[\u2010-\u2015\u2212\xad]", "-", s)
+        return re.sub(r"\s+", " ", s).strip()
+
+    def _norm_pkg(m_str: str) -> str:
+        s = _clean_pkg_text(m_str)
+        # Normalize 'PG-TO 247-3' -> 'PG-TO247-3', 'PG-TO 220' -> 'PG-TO220'
+        s = re.sub(r"\b(PG-TO)\s+(\d+)", r"\1\2", s, flags=re.I)
+        return s.strip(" ,;:")
+
+    pkg_re = re.compile(
+        r"\b("
+        r"PowerPAK\s*®?\s*(?:SO-8L?|1212[^\s,;]*|SC-\d+)"
+        r"|PG-TO\s*\d+(?:-\d+)?[^\s,;]*"
+        r"|PG-(?:TDSON|TSDSON|VSON|HSOF|WSON|SOT|DSO|LSON|TISON)[-\s]*\d+[^\s,;]*"
+        r"|ThinPAK\s*\d+\s*[x×]\s*\d+"
+        r"|TO-220\s*(?:FULLPAK|FP)"
+        r"|CCPAK\d+|LFPAK\d+|SuperSO8"
+        r"|D[²2]PAK|DPAK|TOLL"
+        r"|TO-263(?:-\d+)?|TO-220(?:-\d+)?|TO-247(?:-\d+)?|TO-252(?:-\d+)?"
+        r"|PDFN\s*5[×x]6|DFN\s*3[×x]3|DFN\s*5[×x]6|SON\s*[\d.]+[×x][\d.]+"
+        r"|PowerDI[^\s,;]*|SO-8L?|SOT-?\d+[A-Z]*|\bCASE\s+\d+[A-Z0-9\-]*"
+        r")\b",
+        re.I,
+    )
+
     p_up = re.sub(r"[^A-Z0-9]", "", part.upper())
-    if rows and p_up:
-        p1_rows = [r for r in rows if r["page"] <= 2]
-        for idx, r in enumerate(p1_rows):
-            if re.search(r"\bType\b|\bPart\s+Number\b", r["text"], re.I) and idx + 1 < len(p1_rows):
-                # Look for part token x-position on this row and package on next row at matching x
+    front_rows = [r for r in rows if r["page"] <= 3] if rows else []
+
+    if front_rows:
+        # 1. Explicit 'Package  <pkg>' key-value table row (Infineon CoolMOS p.1/p.2 Product Summary & Ordering Info)
+        for idx, r in enumerate(front_rows):
+            rt = _clean_pkg_text(r["text"])
+            # 1a. Multi-part horizontal header row: 'Type <part1> <part2>' above 'Package <pkg1> <pkg2>'
+            if p_up and re.search(r"\bType\b|\bPart\s+Number\b", rt, re.I) and idx + 1 < len(front_rows):
                 part_x = None
                 for x0, _, x1, _, tok in r["words"]:
                     t_up = re.sub(r"[^A-Z0-9]", "", tok.upper())
@@ -552,33 +596,46 @@ def _detect_package(rows: list[dict[str, Any]], part: str, head_txt: str) -> str
                         part_x = 0.5 * (x0 + x1)
                         break
                 if part_x is not None:
-                    nr = p1_rows[idx + 1]
-                    if re.search(r"\bPackage\b", nr["text"], re.I):
-                        best_tok = min(
-                            (w for w in nr["words"] if w[4].lower() != "package"),
-                            key=lambda w: abs(0.5 * (w[0] + w[2]) - part_x),
-                            default=None,
-                        )
-                        if best_tok is not None and abs(0.5 * (best_tok[0] + best_tok[2]) - part_x) < 65.0:
-                            return best_tok[4]
-            # Single-line ordering row: 'PSMN1R1-80ASF CCPAK1212 ... SOT8000A'
-            row_norm = re.sub(r"[^A-Z0-9]", "", r["text"].upper())
-            if len(p_up) >= 6 and p_up[:8] in row_norm:
-                pm = re.search(
-                    r"\b(PowerPAK\s*®?\s*(?:SO-8L?|1212[^\s,;]*|SC-\d+)|CCPAK\d+|LFPAK\d+|PG-TDSON-\d+[^\s,;]*|TDSON-\d+[^\s,;]*|SuperSO8|PG-TO\d+[^\s,;]*|TO-220\s*FULLPAK|D[²2]PAK|DPAK|TO-263[^\s,;]*|TO-220[^\s,;]*|TO-247[^\s,;]*|TO-252[^\s,;]*|TOLL|SOT\d+[A-Z]*|CASE\s+\w+)\b",
-                    r["text"],
-                    re.I,
-                )
-                if pm:
-                    return pm.group(1)
+                    nr = front_rows[idx + 1]
+                    if nr["page"] == r["page"] and re.search(r"\bPackage\b", _clean_pkg_text(nr["text"]), re.I):
+                        near_toks = [
+                            w for w in sorted(nr["words"], key=lambda w: w[0])
+                            if w[4].lower() != "package" and abs(0.5 * (w[0] + w[2]) - part_x) < 75.0
+                        ]
+                        if near_toks:
+                            joined = _clean_pkg_text(" ".join(w[4] for w in near_toks))
+                            pm = pkg_re.search(joined)
+                            if pm:
+                                return _norm_pkg(pm.group(1))
+                            return _norm_pkg(near_toks[0][4])
 
-    p1_txt = "\n".join(r["text"] for r in rows if r["page"] == 1)
-    pkg_m = re.search(
-        r"\b(PowerPAK\s*®?\s*(?:SO-8L?|1212[^\s,;]*|SC-\d+)|TO-220\s*FULLPAK|CCPAK\d+|LFPAK\d+|PG-TDSON-\d+[^\s,;]*|TDSON-\d+[^\s,;]*|SuperSO8|PG-TO\d+[^\s,;]*|D[²2]PAK|DPAK|TO-263[^\s,;]*|TO-220[^\s,;]*|TO-247[^\s,;]*|TO-252[^\s,;]*|TOLL|PDFN\s*5[×x]6|DFN\s*3[×x]3|DFN\s*5[×x]6|SON\s*[\d.]+[×x][\d.]+|PowerDI[^\s,;]*|SO-8L?|SOT-?\d+[A-Z]*|CASE\s+\w+)\b",
-        p1_txt or head_txt,
-        re.I,
-    )
-    return pkg_m.group(1) if pkg_m else "—"
+            # 1b. Single-line ordering row containing part number + package (e.g. 'IPW60R040C7 ... PG-TO 247-3')
+            row_norm = re.sub(r"[^A-Z0-9]", "", rt.upper())
+            if len(p_up) >= 6 and p_up[:8] in row_norm:
+                pm = pkg_re.search(rt)
+                if pm:
+                    return _norm_pkg(pm.group(1))
+
+            # 1c. Dedicated key-value 'Package  PG-TO 247-3' or 'Package  PG-VSON-4' row
+            if re.search(r"(?:^|\s)Package(?:\s+Name)?(?:\s|:|$)", rt, re.I):
+                pm = pkg_re.search(rt)
+                if pm:
+                    return _norm_pkg(pm.group(1))
+                # Check immediately below row when 'Package' is a column header (e.g. 'Type | Package | Marking')
+                if idx + 1 < len(front_rows) and front_rows[idx + 1]["page"] == r["page"] and abs(front_rows[idx + 1]["yc"] - r["yc"]) <= 24.0:
+                    pm2 = pkg_re.search(_clean_pkg_text(front_rows[idx + 1]["text"]))
+                    if pm2:
+                        return _norm_pkg(pm2.group(1))
+
+        # 2. Fallback scan across pages 1-2 first, then page 3
+        for max_pg in (2, 3):
+            pg_txt = _clean_pkg_text("\n".join(r["text"] for r in front_rows if r["page"] <= max_pg))
+            pm = pkg_re.search(pg_txt)
+            if pm:
+                return _norm_pkg(pm.group(1))
+
+    pm = pkg_re.search(_clean_pkg_text(head_txt))
+    return _norm_pkg(pm.group(1)) if pm else "—"
 
 
 def parse_datasheet_specs(
@@ -661,32 +718,50 @@ def parse_datasheet_specs(
     if vth_typ is None and vth_s["val"] is not None and vth_min is None and vth_max is None:
         vth_typ = vth_s["val"]
 
-    # 4. RDS(on) @ 25°C (mOhm or Ohm; prefer full electrical table 'Drain-source on-state resistance' over p1 max-only summary)
+    # 4. RDS(on) @ 25°C (mOhm or Ohm; evaluate BOTH units and prefer full Typ+Max electrical table over p1 max-only summary!)
     rds_keys = [
         r"Drain[\-\s]*(?:to[\-\s]*)?Source\s+On[\-\s]*(?:State\s+)?Resistance",
         r"\bR\s*DS\s*\(\s*on\s*\)",
         r"\bR\s*DSon\b",
     ]
     rds_excl = [r"V\s*(?:GS)?\s*=\s*[1-6](?:\.\d+)?\s*V", r"Tj\s*=\s*1[0-9]{2}", r"factor", r"normalized"]
-    r_mohm_s = _find_metric_slots(rows, rds_keys, r"m[ΩΩoW\uf057]|mOhm|m", 0.2, 5000.0, exclude_pats=rds_excl)
-    r25 = r_mohm_s["typ"]
-    r25_max = r_mohm_s["max"]
-    if r25 is None and r25_max is None and r_mohm_s["val"] is not None:
-        r25 = r_mohm_s["val"]
 
-    if r25 is None and r25_max is None:
-        r_ohm_s = _find_metric_slots(rows, rds_keys, r"[ΩΩÂW\uf057]|Ohm", 0.0005, 20.0, exclude_pats=rds_excl)
-        if r_ohm_s["typ"] is not None:
-            r25 = round(r_ohm_s["typ"] * 1000.0, 2)
-        if r_ohm_s["max"] is not None:
-            r25_max = round(r_ohm_s["max"] * 1000.0, 2)
-        if r25 is None and r25_max is None and r_ohm_s["val"] is not None:
-            r25 = round(r_ohm_s["val"] * 1000.0, 2)
+    def _pick_best_rds(mohm_s: dict[str, float | None], ohm_s: dict[str, float | None]) -> tuple[float | None, float | None]:
+        def _scale(s: dict[str, float | None], mul: float) -> dict[str, float | None]:
+            return {k: (round(v * mul, 2) if v is not None else None) for k, v in s.items()}
+
+        def _score(s: dict[str, float | None]) -> int:
+            if s["typ"] is not None and s["max"] is not None:
+                return 3
+            if s["typ"] is not None:
+                return 2
+            if s["max"] is not None:
+                return 1
+            if s["val"] is not None:
+                return 0
+            return -1
+
+        cm = _scale(mohm_s, 1.0)
+        co = _scale(ohm_s, 1000.0)
+        sm, so = _score(cm), _score(co)
+        best = co if so > sm else cm
+        if max(sm, so) < 0:
+            return None, None
+        typ_v = best["typ"]
+        max_v = best["max"]
+        if typ_v is None and max_v is None and best["val"] is not None:
+            typ_v = best["val"]
+        return typ_v, max_v
+
+    r_mohm_s = _find_metric_slots(rows, rds_keys, r"m[ΩΩoW\uf057]|mOhm|m", 0.2, 5000.0, exclude_pats=rds_excl)
+    r_ohm_s = _find_metric_slots(rows, rds_keys, r"[ΩΩÂW\uf057]|Ohm", 0.0005, 20.0, exclude_pats=rds_excl)
+    r25, r25_max = _pick_best_rds(r_mohm_s, r_ohm_s)
+
     # Retry without VGS=4.5V exclusion for logic-level MOSFETs
     if r25 is None and r25_max is None:
         r_mohm_s2 = _find_metric_slots(rows, rds_keys, r"m[ΩΩoW\uf057]|mOhm|m", 0.2, 5000.0, exclude_pats=[r"Tj\s*=\s*1[0-9]{2}", r"factor"])
-        r25 = r_mohm_s2["typ"] if r_mohm_s2["typ"] is not None else r_mohm_s2["val"]
-        r25_max = r_mohm_s2["max"]
+        r_ohm_s2 = _find_metric_slots(rows, rds_keys, r"[ΩΩÂW\uf057]|Ohm", 0.0005, 20.0, exclude_pats=[r"Tj\s*=\s*1[0-9]{2}", r"factor"])
+        r25, r25_max = _pick_best_rds(r_mohm_s2, r_ohm_s2)
 
     # 5. Maximum ratings & thermal resistances
     # Special check for multi-line Vishay/Infineon Continuous drain current where TC=25 sits on sub-rows above/below

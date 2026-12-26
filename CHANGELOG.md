@@ -1,5 +1,9 @@
 # 更新日志 / Changelog — MOSFET Eval Studio
 
+## V1.11（2026-12-26）
+
+- Minor fixes.
+
 ## V1.1（2026-12-25）
 
 - 版面调整，错误修复。 / Layout adjustments and bug fixes.

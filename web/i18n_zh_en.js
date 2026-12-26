@@ -1,5 +1,5 @@
 /*
- * MOSFET Eval Studio V1.1
+ * MOSFET Eval Studio V1.11
  * Copyright (C) 2026 Aaron Fang (https://github.com/zoiyrxif/)
  * 本工具由 Aaron Fang 发起、编著及开发。 / Initiated, authored, and developed by Aaron Fang.
  * License: GNU General Public License v3.0 (GPL-3.0) — see LICENSE file for details.
@@ -990,10 +990,10 @@
     ['🗑 清空历史', '🗑 Clear History'],
     ['提示：点击“清空历史”将同时清除本地 runs/ 目录中已经生成的全部缓存页面、叠加图与仿真输出（不影响预设方案与 cache_pdfs/ 原始规格书缓存）。',
      'Note: Clicking "Clear History" permanently deletes all locally generated cached result pages, overlays, and simulation outputs in runs/ (presets and cache_pdfs/ are kept).'],
-    ['🏷 V1.1 · 更新日志', '🏷 V1.1 · Changelog'],
-    ['🏷 V1.1 · 查看更新日志', '🏷 V1.1 · View Changelog'],
+    ['🏷 V1.11 · 更新日志', '🏷 V1.11 · Changelog'],
+    ['🏷 V1.11 · 查看更新日志', '🏷 V1.11 · View Changelog'],
     ['点击查看版本更新日志', 'Click to view release changelog'],
-    ['MOSFET Eval Studio 更新日志 · V1.1', 'MOSFET Eval Studio Changelog · V1.1'],
+    ['MOSFET Eval Studio 更新日志 · V1.11', 'MOSFET Eval Studio Changelog · V1.11'],
     ['版本更新', 'Release Update'],
     ['版面调整，错误修复。', 'Layout adjustments and bug fixes.'],
     ['查看支持自动抓取的供应商列表', 'View supported auto-crawl vendors'],
@@ -1031,7 +1031,7 @@
     ['Sanan 三安半导体 ↗', 'Sanan Semi ↗'],
     ['BASiC 基本半导体 ↗', 'BASiC Semi ↗'],
     ['关闭', 'Close'],
-    ['版权与开源声明 · MOSFET Eval Studio V1.1', 'Copyright & Open-Source Notice · MOSFET Eval Studio V1.1'],
+    ['版权与开源声明 · MOSFET Eval Studio V1.11', 'Copyright & Open-Source Notice · MOSFET Eval Studio V1.11'],
     ['作者 GitHub：', 'Author GitHub: '],
     ['著作权与开源许可：', 'Copyright & License: '],
     ['© 2026 Aaron Fang。本工具由 Aaron Fang 发起、编著及开发，依据 GNU General Public License v3.0（GPL-3.0）开源发布（详见根目录 LICENSE 文件）。',

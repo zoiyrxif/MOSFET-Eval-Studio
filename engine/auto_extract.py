@@ -1,5 +1,5 @@
 # =============================================================================
-# MOSFET Eval Studio V1.1
+# MOSFET Eval Studio V1.11
 # Copyright (C) 2026 Aaron Fang (https://github.com/zoiyrxif/)
 # 本工具由 Aaron Fang 发起、编著及开发。 / Initiated, authored, and developed by Aaron Fang.
 # License: GNU General Public License v3.0 (GPL-3.0) — see LICENSE file for details.
@@ -1448,6 +1448,139 @@ def _flatten_drawing(items) -> list[tuple[float, float] | None]:
     return pts
 
 
+def _rdp_simplify(pts: list[tuple[float, float]], eps: float = 0.35) -> list[tuple[float, float]]:
+    """Iterative Ramer-Douglas-Peucker simplification that collapses dense micro-segments while preserving exact corners."""
+    n = len(pts)
+    if n <= 2:
+        return list(pts)
+    keep = [False] * n
+    keep[0] = True
+    keep[-1] = True
+    stack: list[tuple[int, int]] = [(0, n - 1)]
+    eps2 = eps * eps
+    while stack:
+        lo, hi = stack.pop()
+        if hi <= lo + 1:
+            continue
+        ax, ay = pts[lo]
+        bx, by = pts[hi]
+        dx, dy = bx - ax, by - ay
+        l2 = dx * dx + dy * dy
+        best_i = -1
+        best_d2 = -1.0
+        for i in range(lo + 1, hi):
+            px, py = pts[i]
+            if l2 < 1e-12:
+                d2 = (px - ax) ** 2 + (py - ay) ** 2
+            else:
+                t = ((px - ax) * dx + (py - ay) * dy) / l2
+                qx = ax + t * dx
+                qy = ay + t * dy
+                d2 = (px - qx) ** 2 + (py - qy) ** 2
+            if d2 > best_d2:
+                best_d2 = d2
+                best_i = i
+        if best_i > lo and best_d2 > eps2:
+            keep[best_i] = True
+            stack.append((lo, best_i))
+            stack.append((best_i, hi))
+    return [pts[i] for i in range(n) if keep[i]]
+
+
+def _prechain_consecutive_solid_subpaths(
+    stream: list[tuple[tuple[float, float, float], float, bool, list[tuple[float, float]]]],
+    tol: float = 0.85,
+) -> list[tuple[tuple[float, float, float], float, bool, list[tuple[float, float]]]]:
+    """Stitch consecutive endpoint-touching solid PDF micro-segments of identical (rgb, lw) back into continuous polylines.
+
+    Handles PDF generators (e.g. Infineon CoolMOS P7) that emit each curve/SOA branch as hundreds of individual
+    2-point strokes with occasional reversed segment orientation, without gluing separate curves at shared origins.
+    """
+    def _is_hairpin(c_prev: tuple[float, float], c_end: tuple[float, float], nxt: tuple[float, float]) -> bool:
+        vx1, vy1 = c_end[0] - c_prev[0], c_end[1] - c_prev[1]
+        vx2, vy2 = nxt[0] - c_end[0], nxt[1] - c_end[1]
+        l1 = math.hypot(vx1, vy1)
+        l2 = math.hypot(vx2, vy2)
+        if l1 >= 4.0 and l2 >= 4.0 and (vx1 * vx2 + vy1 * vy2) / (l1 * l2) < -0.96:
+            return True
+        return False
+
+    chains: list[list[Any]] = []  # [rgb, lw, is_solid, pts, n_drw]
+    for rgb, lw, is_solid, pts in stream:
+        if len(pts) < 2:
+            continue
+        merged = False
+        if is_solid and chains:
+            lc = chains[-1]
+            if lc[2] and lc[0] == rgb and lc[1] == lw:
+                cpts: list[tuple[float, float]] = lc[3]
+                p0, p1 = pts[0], pts[-1]
+                c0, c1 = cpts[0], cpts[-1]
+                if math.hypot(c1[0] - p0[0], c1[1] - p0[1]) <= tol:
+                    if not (len(cpts) >= 2 and _is_hairpin(cpts[-2], c1, pts[1])):
+                        cpts.extend(pts[1:])
+                        lc[4] += 1
+                        merged = True
+                elif math.hypot(c1[0] - p1[0], c1[1] - p1[1]) <= tol:
+                    rev = list(reversed(pts))
+                    if not (len(cpts) >= 2 and _is_hairpin(cpts[-2], c1, rev[1])):
+                        cpts.extend(rev[1:])
+                        lc[4] += 1
+                        merged = True
+                elif lc[4] == 1 and len(cpts) == 2:
+                    # Only flip the initial 2-point segment when its draw orientation happened to be reversed
+                    if math.hypot(c0[0] - p0[0], c0[1] - p0[1]) <= tol and not _is_hairpin(c1, c0, pts[1]):
+                        cpts.reverse()
+                        cpts.extend(pts[1:])
+                        lc[4] += 1
+                        merged = True
+                    elif math.hypot(c0[0] - p1[0], c0[1] - p1[1]) <= tol:
+                        rev = list(reversed(pts))
+                        if not _is_hairpin(c1, c0, rev[1]):
+                            cpts.reverse()
+                            cpts.extend(rev[1:])
+                            lc[4] += 1
+                            merged = True
+        if not merged:
+            chains.append([rgb, lw, is_solid, list(pts), 1])
+    return [(c[0], c[1], c[2], c[3]) for c in chains]
+
+
+def _resample_ordered_polyline(
+    pts: list[tuple[float, float]],
+    eps: float = 0.25,
+    max_step: float = 6.5,
+    max_pts: int = 120,
+) -> list[tuple[float, float]]:
+    """Arc-length/RDP resampling for already-ordered vector stroke polylines.
+
+    Unlike X-median binning (_bin_pts), preserves sharp elbows and steep/vertical walls
+    (e.g. RONID saturation cliffs, low-VDS Coss/Crss drops, body-diode knees) with sub-pixel accuracy.
+    """
+    if len(pts) < 2:
+        return list(pts)
+    work = list(pts)
+    # Orient left-to-right when predominantly horizontal; bottom-to-top if pure vertical
+    if work[0][0] > work[-1][0] + 0.5:
+        work.reverse()
+    simp = _rdp_simplify(work, eps=eps)
+    if len(simp) < 2:
+        simp = [work[0], work[-1]]
+    total_len = sum(math.hypot(simp[k + 1][0] - simp[k][0], simp[k + 1][1] - simp[k][1]) for k in range(len(simp) - 1))
+    eff_step = max(max_step, total_len / max(10, max_pts - len(simp))) if total_len > 0 else max_step
+    out: list[tuple[float, float]] = [simp[0]]
+    for k in range(len(simp) - 1):
+        a, b = simp[k], simp[k + 1]
+        seg_l = math.hypot(b[0] - a[0], b[1] - a[1])
+        if seg_l < 1e-4:
+            continue
+        n_sub = max(1, int(math.ceil(seg_l / eff_step)))
+        for ti in range(1, n_sub + 1):
+            f = ti / n_sub
+            out.append((a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])))
+    return out
+
+
 def _extract_vector_series(page, axis: tuple[float, float, float, float], kind: str = "") -> list[dict[str, Any]]:
     """Extract visible vector curves respecting PDF clip stacks, filtering packed grid fills, and centering filled-stroke polygons."""
     x0, y0, x1, y1 = axis
@@ -1500,6 +1633,8 @@ def _extract_vector_series(page, axis: tuple[float, float, float, float], kind: 
     # Also join endpoint-touching vector stroke pieces of same (rgb, lw) that PDF exporters split into separate drawings
     # (e.g. Alkaid Rnorm split across temperature intervals, Oriental IDVG split into steep + flat segments)
     touching_pieces: dict[tuple[tuple[float, float, float], float], list[list[tuple[float, float]]]] = {}
+    # Pre-chain stream for stroked paths: stitches consecutive micro-segments (e.g. CoolMOS P7 500x 2-pt strokes) BEFORE short-segment/border filters
+    stroke_stream: list[tuple[tuple[float, float, float], float, bool, list[tuple[float, float]]]] = []
 
     for d in drawings:
         dtype = d.get("type")
@@ -1627,13 +1762,31 @@ def _extract_vector_series(page, axis: tuple[float, float, float, float], kind: 
             subpaths = non_hv
 
         lw_key = round(float(d.get("width") or 0.0), 1)
+        is_solid_stroke = (not d.get("dashes")) or str(d.get("dashes")).strip().startswith("[]")
+        if dtype in {"s", "fs"}:
+            for inside in subpaths:
+                if len(inside) < 2:
+                    continue
+                xs = [p[0] for p in inside]
+                ys = [p[1] for p in inside]
+                bw, bh = max(xs) - min(xs), max(ys) - min(ys)
+                # Reject outer plot border walls before pre-chaining so curves touching x0/y1 never fuse onto axis borders
+                if bw > w * 0.94 and bh < 2.0 and min(abs(ys[0] - y0), abs(ys[0] - y1)) < 2.0:
+                    continue
+                if bh > h * 0.94 and bw < 2.0 and min(abs(xs[0] - x0), abs(xs[0] - x1)) < 2.0:
+                    continue
+                if bw > w * 0.94 and bh > h * 0.94 and len(inside) <= 18:
+                    continue
+                stroke_stream.append((rgb, lw_key, is_solid_stroke, inside))
+            continue
+
+        # Filled curves (dtype == "f") continue through the existing polygon path
         for inside in subpaths:
             if len(inside) < 2:
                 continue
             xs = [p[0] for p in inside]
             ys = [p[1] for p in inside]
             bw, bh = max(xs) - min(xs), max(ys) - min(ys)
-            # Reject straight horizontal grid lines (<=8 vertices or hugging top/bottom border); preserve dense multi-vertex flat curves (e.g. flat Ciss / RONID)
             if bw > w * 0.90 and bh < 2.2 and (len(inside) <= 8 or min(abs(ys[0] - y0), abs(ys[0] - y1)) < 2.0):
                 continue
             if bh > h * 0.90 and bw < 2.2:
@@ -1641,96 +1794,127 @@ def _extract_vector_series(page, axis: tuple[float, float, float, float], kind: 
             if bw > w * 0.94 and bh > h * 0.94 and len(inside) <= 18:
                 continue
             # Reject outer plot frame drawn as a filled closed contour (points concentrated along box edges)
-            if dtype == "f" and bw > w * 0.92 and bh > h * 0.85:
+            if bw > w * 0.92 and bh > h * 0.85:
                 on_border = sum(1 for px, py in inside if min(abs(px - x0), abs(px - x1), abs(py - y0), abs(py - y1)) < 2.5)
                 if on_border / len(inside) > 0.72:
                     continue
-            # Reject small rectangular/Manhattan inset schematic waveforms (e.g. ZTH square-wave duty-cycle inset: few long axis-aligned steps)
-            if bw < w * 0.32 and bh < h * 0.32 and 5 <= len(inside) <= 24:
-                n_seg = len(inside) - 1
-                hv_seg = sum(
-                    1 for k in range(n_seg)
-                    if max(abs(inside[k + 1][0] - inside[k][0]), abs(inside[k + 1][1] - inside[k][1])) >= 3.0
-                    and min(abs(inside[k + 1][0] - inside[k][0]), abs(inside[k + 1][1] - inside[k][1])) < 0.25
-                )
-                if hv_seg / max(1, n_seg) >= 0.85:
-                    continue
-
             seg_diag = math.hypot(bw, bh)
             if seg_diag < 16.0:
-                # Preserve smooth multi-vertex curve segments (e.g. flat high-VDS tail of Coss) for endpoint-touching merge!
-                if dtype in {"s", "fs"} and len(inside) >= 5 and seg_diag >= 3.0:
-                    touching_pieces.setdefault((rgb, lw_key), []).append(inside)
-                    continue
-                # Preserve short solid (non-dashed) corner bridges whose endpoint exactly touches an existing stroke piece (e.g. Infineon Qg plateau-to-rise corner!)
-                is_solid_stroke = (not d.get("dashes")) or str(d.get("dashes")).strip().startswith("[]")
-                if dtype in {"s", "fs"} and is_solid_stroke and len(inside) >= 2 and seg_diag >= 2.0:
-                    tp_list = touching_pieces.get((rgb, lw_key))
-                    if tp_list:
-                        a0, a1 = inside[0], inside[-1]
-                        if any(
-                            min(
-                                math.hypot(a0[0] - p[0][0], a0[1] - p[0][1]),
-                                math.hypot(a0[0] - p[-1][0], a0[1] - p[-1][1]),
-                                math.hypot(a1[0] - p[0][0], a1[1] - p[0][1]),
-                                math.hypot(a1[0] - p[-1][0], a1[1] - p[-1][1]),
-                            ) <= 1.5
-                            for p in tp_list[-24:]
-                        ):
-                            tp_list.append(inside)
-                            continue
-                # Collect interior short stroke dashes (not border tick marks) for sequential dash-curve stitching
-                if dtype in {"s", "fs"} and len(inside) <= 8:
-                    mx = 0.5 * (min(xs) + max(xs))
-                    my = 0.5 * (min(ys) + max(ys))
-                    near_border = (min(abs(mx - x0), abs(mx - x1), abs(my - y0), abs(my - y1)) < 3.0)
-                    if not near_border:
-                        # Order dash endpoints left-to-right
-                        p_start, p_end = (inside[0], inside[-1]) if inside[0][0] <= inside[-1][0] else (inside[-1], inside[0])
-                        ckey = (rgb, lw_key)
-                        chains = dash_chains.setdefault(ckey, [])
-                        appended = False
-                        # Match to the most recently updated compatible chain (handles sequential PDF draw order cleanly)
-                        for ch in reversed(chains[-6:]):
-                            last_p = ch[-1]
-                            dx = p_start[0] - last_p[0]
-                            dy = abs(p_start[1] - last_p[1])
-                            if -1.5 <= dx <= max(18.0, w * 0.10) and dy <= max(12.0, h * 0.08):
-                                # Prevent sudden wild slope jump relative to previous dash step
-                                if len(ch) >= 2:
-                                    prev_dx = ch[-1][0] - ch[-2][0]
-                                    prev_dy = ch[-1][1] - ch[-2][1]
-                                    if prev_dx > 0.5 and dx > 0.5:
-                                        pred_y = last_p[1] + (prev_dy / prev_dx) * dx
-                                        if abs(p_start[1] - pred_y) > max(10.0, h * 0.07):
-                                            continue
-                                ch.append(p_start)
-                                if math.hypot(p_end[0] - p_start[0], p_end[1] - p_start[1]) > 0.2:
-                                    ch.append(p_end)
-                                appended = True
-                                break
-                        if not appended:
-                            chains.append([p_start] + ([p_end] if math.hypot(p_end[0] - p_start[0], p_end[1] - p_start[1]) > 0.2 else []))
                 continue
-
-            # Long standalone curve polyline -> keep separate so monochrome multi-curve charts don't mash together!
-            # Also support 2-3 vertex oblique lines (e.g. linear RONID lines) when spanning >= 16% width and non-H/V
             is_oblique_line = (len(inside) >= 2 and bw >= w * 0.16 and bh >= 2.5)
             if ((bw >= w * 0.14 or bh >= h * 0.22) and len(inside) >= 4) or is_oblique_line:
-                is_fill = (dtype == "f")
-                if not is_fill:
-                    # Collect non-filled stroke polylines for exact endpoint-touching merge before binning
-                    touching_pieces.setdefault((rgb, lw_key), []).append(inside)
-                else:
-                    ordered = _bin_pts(inside, bin_scale=0.85, smooth_filled=True)
-                    if len(ordered) >= 4 and _is_visible_curve(ordered):
-                        individual.append((rgb, ordered))
+                ordered = _bin_pts(inside, bin_scale=0.85, smooth_filled=True)
+                if len(ordered) >= 4 and _is_visible_curve(ordered):
+                    individual.append((rgb, ordered))
             else:
-                if dtype in {"s", "fs"}:
-                    touching_pieces.setdefault((rgb, lw_key), []).append(inside)
-                else:
-                    # Short filled-curve segment -> accumulate by color
-                    fragments_by_color.setdefault(rgb, []).extend(inside)
+                fragments_by_color.setdefault(rgb, []).extend(inside)
+
+    # Pre-chain consecutive endpoint-touching solid micro-segments (restores CoolMOS P7 2-pt curve streams before short/border filters)
+    prechained_strokes = _prechain_consecutive_solid_subpaths(stroke_stream, tol=0.85)
+    for rgb, lw_key, is_solid_stroke, inside in prechained_strokes:
+        if len(inside) < 2:
+            continue
+        xs = [p[0] for p in inside]
+        ys = [p[1] for p in inside]
+        bw, bh = max(xs) - min(xs), max(ys) - min(ys)
+        # Reject straight horizontal grid lines (<=8 vertices or hugging top/bottom border); preserve dense multi-vertex flat curves (e.g. flat Ciss / RONID)
+        if bw > w * 0.90 and bh < 2.2 and (len(inside) <= 8 or min(abs(ys[0] - y0), abs(ys[0] - y1)) < 2.0):
+            continue
+        if bh > h * 0.90 and bw < 2.2:
+            continue
+        if bw > w * 0.94 and bh > h * 0.94 and len(inside) <= 18:
+            continue
+        # Reject small rectangular/Manhattan inset schematic waveforms (e.g. ZTH square-wave duty-cycle inset: few long axis-aligned steps)
+        if bw < w * 0.32 and bh < h * 0.32 and 5 <= len(inside) <= 24:
+            n_seg = len(inside) - 1
+            hv_seg = sum(
+                1 for k in range(n_seg)
+                if max(abs(inside[k + 1][0] - inside[k][0]), abs(inside[k + 1][1] - inside[k][1])) >= 3.0
+                and min(abs(inside[k + 1][0] - inside[k][0]), abs(inside[k + 1][1] - inside[k][1])) < 0.25
+            )
+            if hv_seg / max(1, n_seg) >= 0.85:
+                continue
+
+        seg_diag = math.hypot(bw, bh)
+        if seg_diag < 16.0:
+            # Simplify collinear micro-segments first so a straight 8pt dash built from 12x 0.7pt strokes collapses to 2 vertices and enters dash_chains!
+            inside_simp = _rdp_simplify(inside, eps=0.20) if len(inside) > 2 else inside
+            # Preserve smooth genuinely curved multi-vertex segments (e.g. curved high-VDS tail) for endpoint-touching merge
+            if len(inside_simp) >= 5 and seg_diag >= 3.0:
+                touching_pieces.setdefault((rgb, lw_key), []).append(inside)
+                continue
+            # Preserve short solid (non-dashed) corner bridges whose endpoint exactly touches an existing stroke piece (e.g. Infineon Qg plateau-to-rise corner!)
+            if is_solid_stroke and len(inside) >= 2 and seg_diag >= 2.0:
+                tp_list = touching_pieces.get((rgb, lw_key))
+                if tp_list:
+                    a0, a1 = inside[0], inside[-1]
+                    if any(
+                        min(
+                            math.hypot(a0[0] - p[0][0], a0[1] - p[0][1]),
+                            math.hypot(a0[0] - p[-1][0], a0[1] - p[-1][1]),
+                            math.hypot(a1[0] - p[0][0], a1[1] - p[0][1]),
+                            math.hypot(a1[0] - p[-1][0], a1[1] - p[-1][1]),
+                        ) <= 1.5
+                        for p in tp_list[-24:]
+                    ):
+                        tp_list.append(inside)
+                        continue
+            # Collect interior short stroke dashes (not tiny axis-aligned border tick marks) for sequential dash-curve stitching
+            if len(inside_simp) <= 8:
+                mx = 0.5 * (min(xs) + max(xs))
+                my = 0.5 * (min(ys) + max(ys))
+                near_border = (min(abs(mx - x0), abs(mx - x1), abs(my - y0), abs(my - y1)) < 2.2)
+                is_border_tick = near_border and (bw < 1.2 or bh < 1.2) and seg_diag < 5.5
+                if not is_border_tick:
+                    p0, p1 = inside_simp[0], inside_simp[-1]
+                    ckey = (rgb, lw_key)
+                    chains = dash_chains.setdefault(ckey, [])
+                    appended = False
+                    max_gap = max(16.0, min(w, h) * 0.085)
+                    # Match closest endpoint to the most recently updated compatible chain (supports horizontal, oblique, AND steep vertical dashed curves!)
+                    best_ch = None
+                    best_gap = max_gap + 1.0
+                    best_pair = (p0, p1)
+                    for ch in reversed(chains[-6:]):
+                        last_p = ch[-1]
+                        g0 = math.hypot(p0[0] - last_p[0], p0[1] - last_p[1])
+                        g1 = math.hypot(p1[0] - last_p[0], p1[1] - last_p[1])
+                        if g0 <= g1:
+                            p_near, p_far, gap = p0, p1, g0
+                        else:
+                            p_near, p_far, gap = p1, p0, g1
+                        if gap > max_gap or gap >= best_gap:
+                            continue
+                        # Prevent sudden backward U-turn or sideways jump across curves when chain direction is established
+                        if len(ch) >= 2:
+                            pvx, pvy = ch[-1][0] - ch[-2][0], ch[-1][1] - ch[-2][1]
+                            pl = math.hypot(pvx, pvy)
+                            if pl > 0.5:
+                                # Check gap vector and new dash direction against previous step vector
+                                gvx, gvy = p_near[0] - last_p[0], p_near[1] - last_p[1]
+                                gl = math.hypot(gvx, gvy)
+                                if gl > 0.5 and (pvx * gvx + pvy * gvy) / (pl * gl) < 0.25:
+                                    continue
+                                dvx, dvy = p_far[0] - p_near[0], p_far[1] - p_near[1]
+                                dl = math.hypot(dvx, dvy)
+                                if dl > 0.5 and (pvx * dvx + pvy * dvy) / (pl * dl) < 0.25:
+                                    continue
+                        best_ch = ch
+                        best_gap = gap
+                        best_pair = (p_near, p_far)
+                    if best_ch is not None:
+                        p_near, p_far = best_pair
+                        best_ch.append(p_near)
+                        if math.hypot(p_far[0] - p_near[0], p_far[1] - p_near[1]) > 0.2:
+                            best_ch.append(p_far)
+                        appended = True
+                    if not appended:
+                        p_start, p_end = (p0, p1) if (p0[0] < p1[0] - 0.3 or (abs(p0[0] - p1[0]) <= 0.3 and p0[1] >= p1[1])) else (p1, p0)
+                        chains.append([p_start] + ([p_end] if math.hypot(p_end[0] - p_start[0], p_end[1] - p_start[1]) > 0.2 else []))
+            continue
+
+        # Long standalone curve polyline -> collect for exact endpoint-touching merge before binning
+        touching_pieces.setdefault((rgb, lw_key), []).append(inside)
 
     # Merge exact endpoint-touching stroke polylines of identical (rgb, lw) ONLY when their X spans are non-overlapping
     # Also absorb exact-endpoint-touching chains from dash_chains (e.g. Infineon OptiMOS 5 curves split across 16pt length threshold or short Qg corner bridges!)
@@ -1829,21 +2013,11 @@ def _extract_vector_series(page, axis: tuple[float, float, float, float], kind: 
                     continue
                 if len(mp) <= 3 and bw < w * 0.45 and bh >= 3.0:
                     continue
-            pts_work = mp
-            if len(pts_work) < 4:
-                dense: list[tuple[float, float]] = [pts_work[0]]
-                for k in range(len(pts_work) - 1):
-                    a, b = pts_work[k], pts_work[k + 1]
-                    n_sub = max(4, int(math.hypot(b[0] - a[0], b[1] - a[1]) / 6.0))
-                    for t_i in range(1, n_sub + 1):
-                        f = t_i / n_sub
-                        dense.append((a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])))
-                pts_work = dense
-            ordered = _bin_pts(pts_work, bin_scale=2.5, smooth_filled=False)
+            ordered = _resample_ordered_polyline(mp, eps=0.25, max_step=6.5, max_pts=120)
             if len(ordered) >= 4:
                 individual.append((rgb, ordered))
 
-    # Promote stitched sequential dash-chains into complete curves (recovers dashed/dotted ZTH & multi-curve plots!)
+    # Promote stitched sequential dash-chains into complete curves (recovers dashed/dotted ZTH, VFSD 125C & multi-curve plots!)
     for (rgb, _lw), chains in dash_chains.items():
         for ch in chains:
             if len(ch) < 6:
@@ -1857,7 +2031,7 @@ def _extract_vector_series(page, axis: tuple[float, float, float, float], kind: 
             # Exclude pure horizontal/vertical dashed gridlines spanning nearly the whole axis
             if (bw > w * 0.85 and bh < 2.2) or (bh > h * 0.85 and bw < 2.2):
                 continue
-            ordered = _bin_pts(ch, bin_scale=2.5, smooth_filled=False)
+            ordered = _resample_ordered_polyline(ch, eps=0.30, max_step=6.5, max_pts=120)
             if len(ordered) >= 6:
                 individual.append((rgb, ordered))
 
@@ -1873,18 +2047,25 @@ def _extract_vector_series(page, axis: tuple[float, float, float, float], kind: 
             if (max(xs) - min(xs) >= w * 0.15 or max(ys) - min(ys) >= h * 0.18) and _is_visible_curve(ordered):
                 individual.append((rgb, ordered))
 
-    # Pointwise geometry-aware deduplication (preserves converging curves like ZTH/VFSD that share endpoints or median Y!)
+    # Pointwise geometry-aware deduplication (preserves converging curves & distinct steep vertical walls!)
     def _curves_duplicate(pts_a: list[tuple[float, float]], pts_b: list[tuple[float, float]]) -> bool:
-        xa0, xa1 = pts_a[0][0], pts_a[-1][0]
-        xb0, xb1 = pts_b[0][0], pts_b[-1][0]
+        xa0, xa1 = min(p[0] for p in pts_a), max(p[0] for p in pts_a)
+        xb0, xb1 = min(p[0] for p in pts_b), max(p[0] for p in pts_b)
+        ya0, ya1 = min(p[1] for p in pts_a), max(p[1] for p in pts_a)
+        yb0, yb1 = min(p[1] for p in pts_b), max(p[1] for p in pts_b)
+        if abs((ya1 - ya0) - (yb1 - yb0)) > max(8.0, 0.15 * max(ya1 - ya0, yb1 - yb0, 1.0)):
+            return False
         ov0, ov1 = max(xa0, xb0), min(xa1, xb1)
         min_span = max(1e-6, min(xa1 - xa0, xb1 - xb0))
         if (ov1 - ov0) < 0.80 * min_span:
             return False
-        ax = np.array([p[0] for p in pts_a], dtype=float)
-        ay = np.array([p[1] for p in pts_a], dtype=float)
-        bx = np.array([p[0] for p in pts_b], dtype=float)
-        by = np.array([p[1] for p in pts_b], dtype=float)
+        # Sort by X for safe np.interp even if endpoints have vertical segments
+        sa = sorted(pts_a, key=lambda p: p[0])
+        sb = sorted(pts_b, key=lambda p: p[0])
+        ax = np.array([p[0] for p in sa], dtype=float)
+        ay = np.array([p[1] for p in sa], dtype=float)
+        bx = np.array([p[0] for p in sb], dtype=float)
+        by = np.array([p[1] for p in sb], dtype=float)
         grid = np.linspace(ov0, ov1, 24)
         dy = np.abs(np.interp(grid, ax, ay) - np.interp(grid, bx, by))
         return float(np.mean(dy)) < 0.9 and float(np.max(dy)) < 1.8
@@ -2218,6 +2399,7 @@ def _extract_vector_soa(
 
     raw_polylines: list[tuple[tuple[float, float, float], list[tuple[float, float]]]] = []
     dash_segs_by_color: dict[tuple[float, float, float], list[tuple[tuple[float, float], tuple[float, float]]]] = {}
+    soa_stroke_stream: list[tuple[tuple[float, float, float], float, bool, list[tuple[float, float]]]] = []
 
     for d in drawings:
         dtype = d.get("type")
@@ -2309,7 +2491,8 @@ def _extract_vector_soa(
                 raw_polylines.append((rgb, chain))
             continue
 
-        # 2. Stroked SOA polylines & dashed segments: clip every edge via Liang-Barsky (preserves exact vertical BVDSS walls!)
+        # 2. Stroked SOA polylines & dashed segments: clip every edge via Liang-Barsky (preserves exact vertical BVDSS walls & 0.5pt border-touching starts!)
+        soa_clip_box = (eff_box[0] - 0.5, eff_box[1] - 0.5, eff_box[2] + 0.5, eff_box[3] + 0.5)
         sub_chains: list[list[tuple[float, float]]] = []
         cur_ch: list[tuple[float, float]] = []
         for i in range(len(pts_raw) - 1):
@@ -2319,7 +2502,7 @@ def _extract_vector_soa(
                     sub_chains.append(cur_ch)
                 cur_ch = []
                 continue
-            cl = _clip_segment(a, b, eff_box)
+            cl = _clip_segment(a, b, soa_clip_box)
             if cl is None:
                 if len(cur_ch) >= 2:
                     sub_chains.append(cur_ch)
@@ -2337,41 +2520,56 @@ def _extract_vector_soa(
         if len(cur_ch) >= 2:
             sub_chains.append(cur_ch)
 
+        lw_key = round(float(d.get("width") or 0.0), 2)
+        is_solid_stroke = (not d.get("dashes")) or str(d.get("dashes")).strip().startswith("[]")
         for ch in sub_chains:
             xs = [p[0] for p in ch]
             ys = [p[1] for p in ch]
             bw, bh = max(xs) - min(xs), max(ys) - min(ys)
-            # Reject full-span horizontal/vertical gridlines & outer frame walls (use 0.97 so tall BVDSS vertical lines survive!)
+            # Reject outer frame walls & full-span gridlines BEFORE pre-chaining so curves touching x0/y1 never fuse onto axis borders
             if bw > w * 0.96 and bh < 2.2:
                 continue
             if bh > h * 0.97 and bw < 2.2:
                 continue
             if bw > w * 0.94 and bh > h * 0.94 and len(ch) <= 10:
                 continue
-            # Reject segments lying right on the plot box border itself
             if bh < 1.5 and (abs(ys[0] - y0) < 1.8 or abs(ys[0] - y1) < 1.8):
                 continue
             if bw < 1.5 and (abs(xs[0] - x0) < 1.8 or abs(xs[0] - x1) < 1.8):
                 continue
-            seg_len = sum(math.hypot(ch[k + 1][0] - ch[k][0], ch[k + 1][1] - ch[k][1]) for k in range(len(ch) - 1))
-            if seg_len < 1.8:
+            soa_stroke_stream.append((rgb, lw_key, is_solid_stroke, ch))
+
+    # Pre-chain consecutive solid SOA micro-segments (restores CoolMOS P7 0.7pt BVDSS drops & fragmented pulse envelopes)
+    for rgb, _lw_key, _is_solid, ch in _prechain_consecutive_solid_subpaths(soa_stroke_stream, tol=0.85):
+        xs = [p[0] for p in ch]
+        ys = [p[1] for p in ch]
+        bw, bh = max(xs) - min(xs), max(ys) - min(ys)
+        if bw > w * 0.96 and bh < 2.2:
+            continue
+        if bh > h * 0.97 and bw < 2.2:
+            continue
+        if bw > w * 0.94 and bh > h * 0.94 and len(ch) <= 10:
+            continue
+        if bh < 1.5 and (abs(ys[0] - y0) < 1.8 or abs(ys[0] - y1) < 1.8):
+            continue
+        if bw < 1.5 and (abs(xs[0] - x0) < 1.8 or abs(xs[0] - x1) < 1.8):
+            continue
+        seg_len = sum(math.hypot(ch[k + 1][0] - ch[k][0], ch[k + 1][1] - ch[k][1]) for k in range(len(ch) - 1))
+        if seg_len < 1.8:
+            continue
+        # Short dash segment (2..15pt) -> collect into collinear dash merger (handles dashed SOA like Oriental!)
+        if len(ch) == 2 and seg_len < 15.0:
+            touches_edge = any(min(abs(p[0] - x0), abs(p[0] - x1), abs(p[1] - y0), abs(p[1] - y1)) < 1.5 for p in ch)
+            if touches_edge and (bw < 1.0 or bh < 1.0) and seg_len < 6.0:
                 continue
-            # Short dash segment (2..15pt) -> collect into collinear dash merger (handles dashed SOA like Oriental!)
-            if len(ch) == 2 and seg_len < 15.0:
-                # Skip tiny axis tick marks touching outer borders
-                touches_edge = any(min(abs(p[0] - x0), abs(p[0] - x1), abs(p[1] - y0), abs(p[1] - y1)) < 1.5 for p in ch)
-                if touches_edge and (bw < 1.0 or bh < 1.0) and seg_len < 6.0:
-                    continue
-                dash_segs_by_color.setdefault(rgb, []).append((ch[0], ch[1]))
-            elif seg_len >= 15.0:
-                # Simplify dense collinear points (e.g. GME 15,000-pt curves) while preserving all exact corners & vertical walls
-                if len(ch) > 100:
-                    step = max(1, len(ch) // 100)
-                    simp = ch[::step]
-                    if simp[-1] != ch[-1]:
-                        simp.append(ch[-1])
-                    ch = simp
-                raw_polylines.append((rgb, ch))
+            dash_segs_by_color.setdefault(rgb, []).append((ch[0], ch[1]))
+        elif seg_len >= 15.0:
+            # Corner-preserving RDP simplification collapses 300+ collinear 0.7pt micro-segments without cutting SOA knees!
+            if len(ch) > 12:
+                ch = _rdp_simplify(ch, eps=0.35)
+                if len(ch) > 120:
+                    ch = _rdp_simplify(ch, eps=0.8)
+            raw_polylines.append((rgb, ch))
 
     # Merge collinear dashed segments into complete SOA lines (tight angle/offset tolerance prevents adjacent pulse dashes from merging)
     for rgb, dsegs in dash_segs_by_color.items():

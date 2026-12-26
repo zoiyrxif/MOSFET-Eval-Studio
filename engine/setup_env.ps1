@@ -1,5 +1,5 @@
 ﻿# =============================================================================
-# MOSFET Eval Studio V1.1
+# MOSFET Eval Studio V1.11
 # Copyright (C) 2026 Aaron Fang (https://github.com/zoiyrxif/)
 # 本工具由 Aaron Fang 发起、编著及开发。 / Initiated, authored, and developed by Aaron Fang.
 # License: GNU General Public License v3.0 (GPL-3.0) — see LICENSE file for details.
@@ -260,7 +260,7 @@ function Save-RuntimeEnv([string]$PyExe) {
     $payload = @{
         python = $PyExe
         updated_by = 'setup_env.ps1'
-        version = 'V1.1'
+        version = 'V1.11'
     } | ConvertTo-Json -Depth 3
     [System.IO.File]::WriteAllText($RuntimeJson, $payload, [System.Text.UTF8Encoding]::new($false))
     Write-Ok "已保存选定 Python 路径至 runtime_env.json：$PyExe"
@@ -287,7 +287,7 @@ function Register-ProtocolSilent {
 # Banner
 # =============================================================================
 Write-Host "============================================================================" -ForegroundColor Cyan
-Write-Host "  MOSFET Eval Studio V1.1  一键自动配置运行环境（国内开源镜像加速）" -ForegroundColor Cyan
+Write-Host "  MOSFET Eval Studio V1.11  一键自动配置运行环境（国内开源镜像加速）" -ForegroundColor Cyan
 Write-Host "============================================================================" -ForegroundColor Cyan
 Write-Host "  将自动完成以下配置（全程无需管理员权限）："
 Write-Host "    [1] 检测本机 Python 3.9-3.14（若无则从华为云 / 淘宝镜像静默安装 3.11.9）"
